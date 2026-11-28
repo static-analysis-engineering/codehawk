@@ -300,6 +300,17 @@ object (self)
     let totaloffset = simplify_xpr (XOp (XPlus, [xoffset; xbyteincr])) in
     let xconstraint = XOp (xop, [totaloffset; xsize]) in
     let (b,sconstraint) = simplify_expr xconstraint in
+    (* the same constraint in difference form (offset - size) op 0, which
+       the simplifier can decide for symbolic sizes, e.g., size n * 4 with
+       offset (n - 1) * 4 (array parameter declared int a[static n]) *)
+    let diffconstraint =
+      XOp (xop, [XOp (XMinus, [totaloffset; xsize]); zero_constant_expr]) in
+    let sconstraint =
+      if is_true sconstraint then
+        sconstraint
+      else
+        let (_, sdiff) = simplify_expr diffconstraint in
+        if is_true sdiff then sdiff else sconstraint in
     if is_true sconstraint then
       let msg =
         ("offset: "
@@ -524,7 +535,12 @@ object (self)
                           poq#record_safe_result deps msg;
                           true
                         end
-                     | _ -> false
+                     | _ ->
+                        (* the buffer size does not decide the constraint
+                           (e.g., a symbolic size from an api assumption);
+                           the invariants may *)
+                        self#check_pluspi_safe_invs1
+                        || self#check_pluspi_safe_invs
                    end
                 | _ ->
                    self#check_pluspi_safe_invs1 || self#check_pluspi_safe_invs
@@ -698,6 +714,9 @@ object (self)
        end
     | _->
        match poq#get_buffer_offset_size 3 typ e1 with
+       | Some (_, _, _, deps1) when CCHPOCheckBuffer.size_is_lower_bound deps1 ->
+          (* the size is a lower bound from an api assumption *)
+          false
        | Some (vname,xsize,xoffset,deps1) ->
           begin
             match op with

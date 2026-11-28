@@ -50,6 +50,20 @@ let p2s = pretty_to_string
 let x2s x = p2s (x2p x)
 
 
+(* A buffer size obtained from an api assumption (e.g., buffer(a, 16) for a
+   parameter declared int a[static 4]) is a lower bound on the size of the
+   region (at least 16 bytes), not its size, so it can support a safety
+   argument but not a violation. *)
+let size_is_lower_bound (deps: dependencies_t): bool =
+  match deps with
+  | DEnvC (_, l) ->
+     List.exists (fun a ->
+         match a with
+         | ApiAssumption _ | GlobalApiAssumption _ -> true
+         | _ -> false) l
+  | _ -> false
+
+
 class buffer_checker_t
         (poq:po_query_int)
         (_e1:exp)
@@ -108,6 +122,7 @@ object (self)
   method private xpr_implies_violation
                    (inv1index: int) (_inv2index: int) (x1: xpr_t) (x2: xpr_t) =
     match poq#xpr_buffer_offset_size 1 inv1index x1 with
+    | Some (_, _, _, deps) when size_is_lower_bound deps -> None
     | Some (gname, xsize, xoffset, deps) ->
        let vconstraint = XOp (XLt, [XOp (XMinus, [xsize; xoffset]); x2]) in
        let safeconstraint = XOp (XGe, [XOp (XMinus, [xsize; xoffset]); x2]) in

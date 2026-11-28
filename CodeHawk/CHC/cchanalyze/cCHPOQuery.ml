@@ -1551,6 +1551,8 @@ object (self)
     | XVar v when self#env#is_initial_global_value v ->
        let gvar = self#env#get_initial_value_variable v in
        self#get_global_variable_buffer invindex gvar
+    | XVar v when self#env#is_initial_parameter_value v ->
+       self#get_parameter_buffer invindex v
     | XOp (XPlus, [XVar base; incr]) when env#is_memory_address base ->
        self#get_memaddress_buffer_byte_size_info arg base invindex incr
     | _ -> None
@@ -2077,6 +2079,68 @@ object (self)
       | _ -> None
     else
       None
+
+  (* Converts the size term of an api assumption, an expression in the
+     formal parameters of the function (as produced by x2api), into an
+     expression in the initial values of those parameters. Supports integer
+     constants, (unoffset) formal parameters, and +, -, * of these. *)
+  method private api_size_to_xpr (e: exp): xpr_t option =
+    match e with
+    | Const (CInt (i64, _, _)) ->
+       Some (num_constant_expr (mkNumericalFromInt64 i64))
+    | Lval (Var (_, vid), NoOffset) when fenv#is_formal vid ->
+       (match fenv#get_varinfo_by_vid vid with
+        | Ok vinfo ->
+           (match file_environment#get_type_unrolled vinfo.vtype with
+            | TInt _ ->
+               let pvar = self#env#mk_program_var vinfo NoOffset NUM_VAR_TYPE in
+               let pinit =
+                 self#env#mk_initial_value pvar vinfo.vtype NUM_VAR_TYPE in
+               Some (XVar pinit)
+            | _ -> None)
+        | Error _ -> None)
+    | CastE (TInt _, e1) -> self#api_size_to_xpr e1
+    | BinOp ((PlusA | MinusA | Mult) as op, e1, e2, _) ->
+       let xop =
+         match op with PlusA -> XPlus | MinusA -> XMinus | _ -> XMult in
+       (match (self#api_size_to_xpr e1, self#api_size_to_xpr e2) with
+        | (Some x1, Some x2) -> Some (simplify_xpr (XOp (xop, [x1; x2])))
+        | _ -> None)
+    | _ -> None
+
+  (* Buffer size of the region pointed to by the initial value [v] of a
+     pointer parameter, from an api assumption buffer(p, size) on that
+     parameter (e.g., the precondition of an array parameter declared
+     T a[static N], C11 6.7.6.3p7). The size (in bytes) is a constant or an
+     expression in the initial values of the integer parameters; the offset
+     is zero. *)
+  method private get_parameter_buffer invindex (v: variable_t) =
+    let (vinfo, offset) = self#env#get_initial_parameter_vinfo v in
+    match offset with
+    | NoOffset ->
+       let predicates =
+         List.map (fun a -> a#get_predicate) self#get_api_assumptions in
+       List.fold_left (fun acc (pred: po_predicate_t) ->
+           match acc with
+           | Some _ -> acc
+           | _ ->
+              match pred with
+              | PBuffer (Lval (Var (pname, pvid), NoOffset), size)
+                   when pvid = vinfo.vid ->
+                 (match self#api_size_to_xpr size with
+                  | Some xsize ->
+                     let deps = DEnvC ([invindex], [ApiAssumption pred]) in
+                     Some (pname, xsize, zero_constant_expr, deps)
+                  | None ->
+                     begin
+                       self#set_diagnostic
+                         ("api assumption "
+                          ^ (p2s (po_predicate_to_pretty pred))
+                          ^ ": size not supported");
+                       None
+                     end)
+              | _ -> None) None predicates
+    | _ -> None
 
 end
 
