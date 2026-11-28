@@ -728,6 +728,18 @@ object (self)
       List.iter (self#add_sideeffect vinfo.vname) xside
     end
 
+  (* Preconditions implied by array parameters declared with static
+     (C11 6.7.6.3p7), see CCHCAttributes. *)
+  method private get_array_parameter_preconditions
+                   (fname: string) (fargs: funarg list option) =
+    let bytesize (t: typ) =
+      match CCHTypesSize.byte_size_of_typ file_environment t with
+      | XprTypes.XConst (XprTypes.IntConst n) -> Some n
+      | _ -> None in
+    match fargs with
+    | Some plist -> convert_array_parameters_to_preconditions fname bytesize plist
+    | None -> []
+
   method private get_function_attributes (xfun: varinfo) =
     let _ =
       log_info "get_function_attributes for %s [%s:%d]"
@@ -739,19 +751,36 @@ object (self)
          match fargs with
          | Some plist -> List.map (fun (name, _, _) -> name) plist
          | _ -> [] in
+       let arraypre = self#get_array_parameter_preconditions xfun.vname fargs in
        begin
+         (match arraypre with
+          | [] -> ()
+          | _ ->
+             begin
+               (if not (self#has_function_contract xfun.vname) then
+                  self#add_function_contract xfun.vname pars);
+               List.iter (fun x ->
+                   log_diagnostics_result
+                     ~tag:"get_function_attributes:array-parameter pre"
+                     ~msg:xfun.vname
+                     __FILE__ __LINE__
+                     [p2s (xpredicate_to_pretty x)]) arraypre;
+               List.iter (self#add_precondition xfun.vname) arraypre
+             end);
          (match attrs with
           | [] -> ()
           | _ ->
              begin
-               self#add_function_contract xfun.vname pars;
+               (if not (self#has_function_contract xfun.vname) then
+                  self#add_function_contract xfun.vname pars);
                List.iter (self#add_function_attribute_conditions xfun) attrs
              end);
          (match xfun.vattr with
           | [] -> ()
           | attrs ->
              begin
-               self#add_function_contract xfun.vname pars;
+               (if not (self#has_function_contract xfun.vname) then
+                  self#add_function_contract xfun.vname pars);
                List.iter (self#add_function_attribute_conditions xfun) attrs
              end)
        end
@@ -780,7 +809,13 @@ object (self)
         H.replace exportedfunctions fn.vname () in
     let conditions =
       List.map (convert_attribute_to_function_conditions fn.vname) attrs in
-    let xpre = List.concat (List.map (fun (p, _, _) -> p) conditions) in
+    let arraypre =
+      match fn.vtype with
+      | TFun (_, fargs, _, _) ->
+         self#get_array_parameter_preconditions fn.vname fargs
+      | _ -> [] in
+    let xpre =
+      (List.concat (List.map (fun (p, _, _) -> p) conditions)) @ arraypre in
     let xpost = List.concat (List.map (fun (_, p, _) -> p) conditions) in
     (* Out-parameter postconditions (chkc_initializes) of a function with
        code are not checked at its return sites yet (with an error

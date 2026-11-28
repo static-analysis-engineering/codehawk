@@ -369,6 +369,28 @@ val convert_attribute_to_error_postconditions:
   string -> attribute -> xpredicate_t list
 
 
+(** {2 Array parameters}
+
+    [convert_array_parameters_to_preconditions name bytesize fargs] returns
+    the preconditions implied by the array parameters of function [name]
+    that are declared with [static] (C11 6.7.6.3p7): for [T a[static N]] at
+    (1-based) position i, the argument must point to the first element of an
+    array of at least N elements, giving [XNotNull (arg i)] and
+    [XBuffer (arg i, N * sizeof(T))] (bytes). For [T a[static n]], with [n] an
+    earlier parameter at position j, the size is [arg j * sizeof(T)].
+
+    CIL represents these parameters as pointers with the attributes
+    [arraylen(N)] and [static]. A parameter declared [T a[N]] (without
+    [static]) gives no precondition: the size is discarded by the
+    adjustment to a pointer type. [bytesize t] returns the size of [t] in
+    bytes if it is a constant; if it is not, only [XNotNull] is derived. *)
+val convert_array_parameters_to_preconditions:
+  string
+  -> (typ -> CHNumerical.numerical_t option)
+  -> funarg list
+  -> xpredicate_t list
+
+
 (** Returns true if the attribute is a contract marker
     ([chkc_requires_none], [chkc_effects_unknown]): it generates no
     conditions, but states that an axis of the specification is complete. *)
