@@ -951,10 +951,10 @@ type po_predicate_t =
 
   | PNoCapture of varinfo * exp * CCHCaptureAnalysis.capture_sink_kind_t
   (** the value of exp, at a capture sink of the given kind, does not carry
-      the provenance of (pointer) parameter varinfo. Created as a local 
-      supporting proof obligation at every sink found by CCHCaptureAnalysis 
-      for the parameter; a sink whose obligation is not safe widens the set 
-      C of capture channels of the parameter (to \{ret\} for return sinks only, 
+      the provenance of (pointer) parameter varinfo. Created as a local
+      supporting proof obligation at every sink found by CCHCaptureAnalysis
+      for the parameter; a sink whose obligation is not safe widens the set
+      C of capture channels of the parameter (to \{ret\} for return sinks only,
       to all otherwise). *)
 
 
@@ -1578,6 +1578,14 @@ object
   method add_postcondition_request:
            ?ppos:int list -> ?spos:int list -> int -> xpredicate_t -> unit
   method add_postcondition_guarantee: xpredicate_t -> unit
+
+  (** [add_frame_assumption callee pc] records that the invariants of the
+      function depend on the side effect [pc] of [callee] (vid), e.g., the
+      captures of a parameter that keep an address-taken local from
+      escaping. The proof obligations discharged by invariants carry no
+      dependency on it; the python front end (ConsolidatedStatus) treats it
+      as a dependency of every such proof obligation of the function. *)
+  method add_frame_assumption: int -> xpredicate_t -> unit
   method add_library_call: string -> string -> unit
   method add_missing_summary: string -> unit
   method add_unevaluated: po_predicate_t -> int -> unit
@@ -1596,6 +1604,7 @@ object
   method get_assumption_requests: global_assumption_int list
   method get_postcondition_requests: postcondition_request_int list
   method get_postcondition_guarantees: xpredicate_t list
+  method get_frame_assumptions: (int * xpredicate_t) list
   method get_library_call_names: string list
   method get_library_calls: (string * string) list
   (** header name, function name *)
