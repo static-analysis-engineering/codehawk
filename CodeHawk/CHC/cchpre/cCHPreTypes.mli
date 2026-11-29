@@ -949,6 +949,14 @@ type po_predicate_t =
   | POutputParameterScalar of varinfo * exp
 (** exp is not an expression that involves pointer arithmetic on varinfo *)
 
+  | PNoCapture of varinfo * exp * CCHCaptureAnalysis.capture_sink_kind_t
+  (** the value of exp, at a capture sink of the given kind, does not carry
+      the provenance of (pointer) parameter varinfo. Created as a local 
+      supporting proof obligation at every sink found by CCHCaptureAnalysis 
+      for the parameter; a sink whose obligation is not safe widens the set 
+      C of capture channels of the parameter (to \{ret\} for return sinks only, 
+      to all otherwise). *)
+
 
 type violation_severity_t =
   | UndefinedBehavior
