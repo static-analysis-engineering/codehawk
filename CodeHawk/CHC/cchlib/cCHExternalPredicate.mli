@@ -6,7 +6,7 @@
 
    Copyright (c) 2005-2019 Kestrel Technology LLC
    Copyright (c) 2020-2022 Henny B. Sipma
-   Copyright (c) 2023-2024 Aarno Labs LLC
+   Copyright (c) 2023-2026 Aarno Labs LLC
 
    Permission is hereby granted, free of charge, to any person obtaining a copy
    of this software and associated documentation files (the "Software"), to deal
@@ -54,6 +54,23 @@ val get_xpredicate_parameters: xpredicate_t -> int list
 val get_xpredicate_global_variables: xpredicate_t -> string list
 
 val simplify_sterm: s_term_t -> s_term_t
+
+(** [xpredicate_relates_return_to_arg i p] is true if [p] relates the return
+    value to the value of argument [i] (1-based) such that the return value
+    may carry the provenance of the argument: a comparison other than [!=]
+    between the return value (possibly offset, or its region) and the value
+    of argument [i] (possibly offset, or its region), e.g., [return == s1]
+    (memcpy), [return >= s] and [region(return) == region(s)] (strchr). *)
+val xpredicate_relates_return_to_arg: int -> xpredicate_t -> bool
+
+(** [captures_declaration_conflicts posts sides] returns the side effects
+    [XCaptures (arg i, CapNone)] in [sides] that contradict a postcondition
+    in [posts] that relates the return value to argument [i] (see
+    [xpredicate_relates_return_to_arg]): such an argument may leave the
+    function through the return value, so its captures must include ret
+    (well-formedness of summaries and contracts). *)
+val captures_declaration_conflicts:
+  xpredicate_t list -> xpredicate_t list -> xpredicate_t list
 
 val simplify_xpredicate: xpredicate_t -> xpredicate_t
 

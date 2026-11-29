@@ -221,6 +221,7 @@ let xpredicate_tag p =
   | XRevBuffer _ -> "rev-buffer"
   | XStackAddress _ -> "stack-address"
   | XConfined _ -> "confined"
+  | XCaptures _ -> "captures"
   | XTainted _ -> "tainted"
   | XUniquePointer _ -> "unique-pointer"
   | XValidMem _ -> "valid-memory"
@@ -305,6 +306,7 @@ object (self)
     | XNullTerminated t -> wt 1 t
     | XOutputFormatString t -> wt 1 t
     | XPreservesAllMemory -> ()
+    | XCaptures (t, _) -> wt 1 t
     | XPreservesAllMemoryX l -> List.iteri wt l
     | XPreservesMemory t -> wt 1 t
     | XPreservesValue t -> wt 1 t
@@ -469,6 +471,10 @@ let xpredicate_to_pretty p =
   | XInputFormatString t -> namet "input-format-string" t
   | XInvalidated t -> namet "invalidated" t
   | XNewMemory t -> LBLOCK [STR "new-memory("; sp t; STR ")"]
+  | XCaptures (t, c) ->
+     LBLOCK [
+         STR "captures("; sp t; STR ", "; STR (capture_channels_mfts#ts c);
+         STR ")"]
   | XNoOverlap (t1,t2) ->
      LBLOCK [STR  "no-overlap("; sp t1; STR ","; sp t2; STR ")"]
   | XNotNull t -> namet "not-null" t
@@ -581,6 +587,7 @@ let get_xpredicate_terms (pred:xpredicate_t) =
     | XPreservesNullTermination
     | XWritesErrno -> []
   | XAllocationBase t
+    | XCaptures (t, _)
     | XConstTerm t
     | XControlledResource (_,t)
     | XFormattedInput t
@@ -758,10 +765,41 @@ let xpredicate_to_dfs_string (p:xpredicate_t) =
     | XBuffer (t1, t2)
     | XRevBuffer (t1, t2) -> tag ^ "," ^ (tdfs t1) ^ "," ^ (tdfs t2)
   | XPreservesAllMemoryX l -> String.concat "," (tag::(List.map tdfs l))
+  | XCaptures (t, c) ->
+     String.concat "," [tag; tdfs t; capture_channels_mfts#ts c]
   | XRelationalExpr (op,t1,t2) ->
      String.concat "," [tag; (optag op); (tdfs t1); (tdfs t2)]
   | XTainted (t,optlb,optub) ->
      String.concat "," [tag; (tdfs t) ; (optdfs optlb); (optdfs optub)]
+
+
+let xpredicate_relates_return_to_arg (i: int) (p: xpredicate_t): bool =
+  let rec base_is f t =
+    f t
+    || (match t with
+        | Region t1 -> base_is f t1
+        | ArithmeticExpr ((PlusPI | MinusPI | IndexPI | PlusA | MinusA), t1, _) ->
+           base_is f t1
+        | _ -> false) in
+  let is_return = base_is (fun t -> t = ReturnValue) in
+  let is_arg =
+    base_is (fun t ->
+        match t with
+        | ArgValue (ParFormal j, ArgNoOffset) -> j = i
+        | _ -> false) in
+  match p with
+  | XRelationalExpr ((Eq | Ge | Gt | Le | Lt), t1, t2) ->
+     (is_return t1 && is_arg t2) || (is_return t2 && is_arg t1)
+  | _ -> false
+
+
+let captures_declaration_conflicts
+      (posts: xpredicate_t list) (sides: xpredicate_t list): xpredicate_t list =
+  List.filter (fun s ->
+      match s with
+      | XCaptures (ArgValue (ParFormal i, ArgNoOffset), CapNone) ->
+         List.exists (xpredicate_relates_return_to_arg i) posts
+      | _ -> false) sides
 
 
 let rec simplify_sterm (t:s_term_t) =
@@ -985,6 +1023,22 @@ let read_xml_xpredicate
          begin
 	   match op with
 	   | "allocation-base" -> [XAllocationBase t]
+           | "captures" ->
+              if has "channels" then
+                (match get "channels" with
+                 | ("none" | "ret" | "all") as c ->
+                    [XCaptures (t, capture_channels_mfts#fs c)]
+                 | c ->
+                    raise_error
+                      node
+                      (LBLOCK [
+                           STR "read_xml_xpredicate: captures: channels ";
+                           STR c;
+                           STR " not recognized (none, ret, or all expected)"]))
+              else
+                raise_error
+                  node
+                  (STR "read_xml_xpredicate: captures without channels")
            | "const" -> [XConstTerm t]
            | "controlled-resource" ->
               if has "resource" then
@@ -1260,6 +1314,16 @@ let write_xmlx_xpredicate
     | XBuffer (t1,t2) -> apply_term "buffer" [t1; t2]
     | XConfined t -> apply_term "confined" [t]
     | XConstTerm t -> apply_term "const" [t]
+    | XCaptures (t, c) ->
+       (* the attribute is on the operator element, where
+          read_xml_xpredicate reads it *)
+       let opnode = xmlElement "captures" in
+       let aNode = xmlElement "apply" in
+       begin
+         opnode#setAttribute "channels" (capture_channels_mfts#ts c);
+         aNode#appendChildren [opnode; txml t];
+         aNode
+       end
     | XFormattedInput t  -> apply_term "formatted-input" [t]
     | XFalse -> apply_term "false" []
     | XFreed _t -> apply_term "frees" []

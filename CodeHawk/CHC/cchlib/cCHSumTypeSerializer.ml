@@ -104,6 +104,12 @@ let binop_mfts: binop mfts_int =
    (LOr, "lor")]
 
 
+let capture_channels_mfts: capture_channels_t mfts_int =
+  mk_mfts
+    "capture_channels"
+    [(CapNone, "none"); (CapReturn, "ret"); (CapAll, "all")]
+
+
 let storage_mfts:storage mfts_int =
   mk_fn_mfts
     "storage"
@@ -423,6 +429,7 @@ object
     | XAllocationBase _ -> "ab"
     | XBlockWrite _ -> "bw"
     | XBuffer _ -> "b"
+    | XCaptures _ -> "cap"
     | XConfined _ -> "cf"
     | XConstTerm _ -> "c"
     | XControlledResource _ -> "cr"
@@ -465,7 +472,7 @@ object
     | XPolicyTransition _ -> "pox"
 
   method! tags = [
-      "ab"; "b"; "bw"; "c"; "cf"; "cr"; "esv"; "ew"; "f"; "fi"; "fn"; "fr"; "ga";
+      "ab"; "b"; "bw"; "c"; "cap"; "cf"; "cr"; "esv"; "ew"; "f"; "fi"; "fn"; "fr"; "ga";
       "ha"; "i"; "ies"; "ifs"; "ir"; "iv"; "nm"; "nn"; "no"; "nz"; "nng";
       "nt"; "null"; "ofs"; "pop"; "pov"; "pox";  "pr"; "prm";
       "prmx"; "prn"; "prv"; "pv"; "rb"; "rep"; "sa"; "tt"; "up";
