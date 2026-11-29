@@ -351,6 +351,30 @@ open CCHLibTypes
     postcondition (see [convert_attribute_to_error_postconditions]).
     Postconditions on the return value itself (e.g., [returns_nonnull]) are
     unconditional, as for gcc.
+
+    {3 chkc_captures_none, chkc_captures_ret, chkc_captures_all}
+
+    [chkc_captures_none(i, ...)], [chkc_captures_ret(i, ...)] and
+    [chkc_captures_all(i, ...)] declare, for the (1-based) pointer
+    parameters i, the channels through which a value with the provenance of
+    the argument may leave the function: none, only the
+    return value, or any. They generate the side effect
+    [XCaptures (arg i, CapNone | CapReturn | CapAll)]. The channel is part
+    of the attribute name, because gcc and clang accept an undeclared
+    identifier only as the first argument of an attribute. Without a
+    declaration, callers assume all.
+
+    Example ([memcpy] captures its destination through the return value,
+    which a separate postcondition relates to the argument):
+
+    {[
+    void *my_memcpy (void *dst, const void *src, size_t n)
+       __attribute__ ((chkc_captures_ret(1), chkc_captures_none(2)));
+    ]}
+
+    The Clang parameter attribute [noescape] is read as
+    [chkc_captures_none] for that parameter (see
+    [convert_parameter_attributes_to_sideeffects]).
  *)
 
 
@@ -389,6 +413,17 @@ val convert_array_parameters_to_preconditions:
   -> (typ -> CHNumerical.numerical_t option)
   -> funarg list
   -> xpredicate_t list
+
+
+(** {2 Parameter attributes}
+
+    [convert_parameter_attributes_to_sideeffects fargs] returns the side
+    effects implied by attributes on the parameters of a function type:
+    [XCaptures (arg i, CapNone)] for a parameter at (1-based) position i
+    with the Clang attribute [noescape] (CIL keeps it on the funarg). Clang
+    defines [noescape] as: the pointer does not escape, and is not returned
+    either, which is [captures(i, none)]. *)
+val convert_parameter_attributes_to_sideeffects: funarg list -> xpredicate_t list
 
 
 (** Returns true if the attribute is a contract marker

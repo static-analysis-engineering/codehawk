@@ -190,6 +190,30 @@ let convert_attribute_to_function_conditions
               end) [] attrparams in
      ([], post, [])
 
+  | Attr (("chkc_captures_none" | "chkc_captures_ret" | "chkc_captures_all")
+          as aname,
+          attrparams) ->
+     let channels =
+       match aname with
+       | "chkc_captures_none" -> CapNone
+       | "chkc_captures_ret" -> CapReturn
+       | _ -> CapAll in
+     let se =
+       List.fold_left (fun acc attrparam ->
+           match attrparam with
+           | AInt i when i >= 1 -> (XCaptures (arg i, channels)) :: acc
+           | _ ->
+              begin
+                log_info
+                  ("attribute conversion for %s: parameter %s not recognized "
+                   ^^ "(excluded) [%s:%d]")
+                  name
+                  (attrparam_to_string attrparam)
+                  __FILE__ __LINE__;
+                acc
+              end) [] attrparams in
+     ([], [], List.rev se)
+
   | Attr ("chkc_preserves_memory", attrparams) ->
      let se =
        List.fold_left (fun acc attrparam ->
@@ -328,6 +352,17 @@ let convert_array_parameters_to_preconditions
                  end in
             (XNotNull (arg i)) :: size
          | _ -> []) fargs)
+
+
+let convert_parameter_attributes_to_sideeffects
+      (fargs: funarg list): xpredicate_t list =
+  List.concat
+    (List.mapi (fun i0 (_, _, attrs) ->
+         if List.exists (fun a ->
+                match a with Attr ("noescape", []) -> true | _ -> false) attrs then
+           [XCaptures (ArgValue (ParFormal (i0 + 1), ArgNoOffset), CapNone)]
+         else
+           []) fargs)
 
 
 let is_contract_marker_attribute (attr: attribute): bool =
