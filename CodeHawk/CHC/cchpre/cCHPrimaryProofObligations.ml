@@ -89,6 +89,91 @@ let get_current_function () =
      raise (CCHFailure (LBLOCK [STR "Current function not set"]))
 
 
+(* --------------------------------------------------- capture sinks ----
+   Capture analysis (captures(i, C)): for every pointer
+   parameter of the function, a PNoCapture local supporting proof obligation
+   is created at every capture sink of the value of the parameter. The sinks
+   are classified by CCHCaptureAnalysis; the proof obligations are created
+   here, at the positions where the contexts of the other proof obligations
+   are constructed, so that they are situated by program contexts. The
+   proof obligations created are compared with the (located) sinks found by
+   the traversal of CCHCaptureAnalysis (check_capture_proof_obligations). *)
+
+module CA = CCHCaptureAnalysis
+
+let capture_analyses: (varinfo * CA.capture_analysis_int) list ref = ref []
+
+(* (vid of the parameter, kind tag, value, line) of the proof obligations
+   created *)
+let capture_pos: (int * string * string * int) list ref = ref []
+
+let capture_sink_key (vid: int) (k: CA.capture_sink_kind_t) (e: exp) (line: int) =
+  (vid, CA.capture_sink_kind_tag k, p2s (exp_to_pretty e), line)
+
+let set_capture_analyses (f: fundec) =
+  let params =
+    List.filter (fun vinfo ->
+        match fenv#get_type_unrolled vinfo.vtype with
+        | TPtr _ -> true
+        | _ -> false) f.sdecls#get_formals in
+  begin
+    capture_pos := [];
+    capture_analyses :=
+      List.map (fun vinfo ->
+          (vinfo, CA.analyze_function_captures f (CA.CSeedParameter vinfo.vid)))
+        (List.sort (fun v1 v2 -> Stdlib.compare v1.vparam v2.vparam) params)
+  end
+
+(* [f an] returns the kind and value of the sink at this position for the
+   parameter analyzed by [an], if any *)
+let create_capture_pos
+      (loc: location)
+      (context: program_context_int)
+      (f: CA.capture_analysis_int -> (CA.capture_sink_kind_t * exp) option) =
+  List.iter (fun (vinfo, an) ->
+      match f an with
+      | Some (k, e) ->
+         let fname = (get_current_function ()).svar.vname in
+         let spomanager = proof_scaffolding#get_spo_manager fname in
+         begin
+           spomanager#add_local_spo loc context (PNoCapture (vinfo, e, k));
+           capture_pos := (capture_sink_key vinfo.vid k e loc.line) :: !capture_pos
+         end
+      | None -> ()) !capture_analyses
+
+(* every sink found by the capture analysis must have a proof obligation; a
+   sink without one (e.g., in a statement for which no proof obligations are
+   created) is reported as an error: the absence of proof obligations is not
+   evidence that the parameter is not captured *)
+let check_capture_proof_obligations () =
+  let fname = (get_current_function ()).svar.vname in
+  List.iter (fun (vinfo, an) ->
+      let expected =
+        List.sort Stdlib.compare
+          (List.map (fun (s: CA.capture_sink_t) ->
+               capture_sink_key vinfo.vid s.CA.cs_kind s.CA.cs_value
+                 s.CA.cs_location.line) an#sinks) in
+      let created =
+        List.sort Stdlib.compare
+          (List.filter (fun (vid, _, _, _) -> vid = vinfo.vid) !capture_pos) in
+      if expected = created then
+        ()
+      else
+        let pr (_, k, e, line) = k ^ ":" ^ e ^ "@" ^ (string_of_int line) in
+        let missing = List.filter (fun x -> not (List.mem x created)) expected in
+        let extra = List.filter (fun x -> not (List.mem x expected)) created in
+        log_error_result
+          ~tag:"capture proof obligations"
+          ~msg:fname
+          __FILE__ __LINE__
+          ["parameter " ^ vinfo.vname
+           ^ ": proof obligations do not match the capture sinks";
+           "sinks without proof obligation: "
+           ^ (String.concat ", " (List.map pr missing));
+           "proof obligations without sink: "
+           ^ (String.concat ", " (List.map pr extra))]) !capture_analyses
+
+
 let current_loc_to_pretty loc =
   let fname = (get_current_function ()).svar.vname in
   LBLOCK [STR " ("; STR fname; STR "@"; INT loc.line; STR ")"]
@@ -116,6 +201,15 @@ let add_proof_obligation pred loc (ctxt:program_context_int) =
   if !createppos then
     let fname = (get_current_function ()).svar.vname in
     (proof_scaffolding#get_ppo_manager fname)#add_ppo loc ctxt pred
+
+
+let create_capture_address_of_po
+      (loc: location) (context: program_context_int) (x: exp) (l: lval) =
+  create_capture_pos loc context (fun an ->
+      match l with
+      | (Var (_, vid), _) when an#address_of_is_sink l ->
+         Some (CA.CSAddressOfCopy vid, x)
+      | _ -> None)
 
 
 (* the base of CIL's translation of __builtin_offsetof: (size_t) &((T * ) 0)->m *)
@@ -501,6 +595,7 @@ and create_po_binop
 
 and create_po_exp
   ?(deref=false)
+  ?(ptrcmp=false)
   (env: cfundeclarations_int)
   (context: program_context_int)
   (x: exp)
@@ -582,9 +677,14 @@ and create_po_exp
   | UnOp (_unop, e, _t) -> create_po_exp env context#add_unop e loc
 
   | BinOp (binop, e1, e2, t) ->
+    (* CIL's form of a pointer comparison: the conversions of the operands
+       to an integer type are not capture sinks (CCHCaptureAnalysis) *)
+    let ptrcmp =
+      List.exists (fun (_, an) -> an#is_pointer_comparison binop e1 e2)
+        !capture_analyses in
     begin
-      create_po_exp ~deref env (context#add_binop 1) e1 loc;
-      create_po_exp ~deref env (context#add_binop 2) e2 loc;
+      create_po_exp ~deref ~ptrcmp env (context#add_binop 1) e1 loc;
+      create_po_exp ~deref ~ptrcmp env (context#add_binop 2) e2 loc;
       create_po_binop ~deref env context binop e1 e2 t loc
     end
 
@@ -632,13 +732,28 @@ and create_po_exp
            [(String.concat "; " err);
             "Unable to determine type of expression: "
             ^ (p2s (exp_to_pretty e))] in
-    create_po_exp ~deref env context#add_cast e loc
+    begin
+      create_capture_pos loc context (fun an ->
+          if (not ptrcmp) && an#conversion_is_sink t e then
+            Some (CA.CSIntegerConversion t, e)
+          else
+            None);
+      create_po_exp ~deref env context#add_cast e loc
+    end
 
-  | AddrOf l -> create_po_lval env context#add_addrof l loc
+  | AddrOf l ->
+     begin
+       create_capture_address_of_po loc context x l;
+       create_po_lval env context#add_addrof l loc
+     end
 
   | AddrOfLabel _ -> ()
 
-  | StartOf l -> create_po_lval env context#add_startof l loc
+  | StartOf l ->
+     begin
+       create_capture_address_of_po loc context x l;
+       create_po_lval env context#add_startof l loc
+     end
 
   | FnApp _ | CnApp _ -> ()
 
@@ -1681,7 +1796,11 @@ and create_po_instr env (context:program_context_int) (i:instr) =
        List.iter (fun (_, _, lval) ->
            create_po_lval env context#add_lhs lval loc) asmoutputs;
        List.iter (fun (_, _, exp) ->
-           create_po_exp ~deref:true env context#add_rhs exp loc) asminputs;
+           begin
+             create_capture_pos loc context#add_rhs (fun an ->
+                 if an#derived exp then Some (CA.CSAsmOperand, exp) else None);
+             create_po_exp ~deref:true env context#add_rhs exp loc
+           end) asminputs;
      end
   | VarDecl (vinfo, _) ->
      chlog#add
@@ -1743,6 +1862,11 @@ and create_po_assignment
   begin
     create_po_lval env context#add_lhs lval loc;
     create_po_exp ~deref:true env context#add_rhs e loc;
+    create_capture_pos loc context (fun an ->
+        if an#derived e && an#store_is_sink lval then
+          Some (CA.CSStore lval, e)
+        else
+          None);
     (match TR.tmap fenv#get_type_unrolled (type_of_exp env e) with
      | Ok (TPtr _) ->  add  (PStackAddressEscape (Some lval,e)) context
      | Ok _ -> ()
@@ -1838,7 +1962,14 @@ and create_po_call env
       end in
   begin
     (match optLval with
-    | Some lval -> create_po_lval env context#add_lhs lval loc
+    | Some lval ->
+       begin
+         create_po_lval env context#add_lhs lval loc;
+         create_capture_pos loc context (fun an ->
+             match an#call_result_sink lval e el with
+             | Some (j, a) -> Some (CA.CSStoreResult (lval, e, j), a)
+             | None -> None)
+       end
     | _ -> () );
     (match e with
       Lval (Var (vname, vid), NoOffset) ->
@@ -1885,6 +2016,11 @@ and create_po_call env
          let newcontext = context#add_arg (i+1) in
          begin
 	   create_po_exp ~deref:true env newcontext x loc;
+           create_capture_pos loc newcontext (fun an ->
+               if an#derived x then
+                 Some (CA.CSCallArgument (e, i + 1), x)
+               else
+                 None);
 	   (match TR.tmap fenv#get_type_unrolled (type_of_exp env x) with
 	    | Ok (TPtr (tgtTyp, _)) ->
 	       begin
@@ -1943,6 +2079,8 @@ and create_po_return
   | Some x ->
      begin
        create_po_exp ~deref:true env context#add_return x loc;
+       create_capture_pos loc context#add_return (fun an ->
+           if an#derived x then Some (CA.CSReturn, x) else None);
        (match type_of_exp env x with
         (* require return of valid (if non-null) pointer *)
         | Ok (TPtr (tt, _)) ->
@@ -2021,6 +2159,8 @@ let create_proof_obligations ?(createppos=true) (f:fundec) =
     (if not createppos then chlog#add "no ppos created" (STR f.svar.vname));
     set_current_function f;
     reset_missing_summaries ();
+    set_capture_analyses f;
     create_po_block f.sdecls (mk_program_context ()) f.sbody;
+    check_capture_proof_obligations ();
     create_contract_proof_obligations ()
   end
