@@ -1,5 +1,6 @@
 (tests
   (names
         cCHTypesUtilTest
+        cCHCaptureAnalysisTest
         )
   (libraries chlib chutil cchlib tchlib))
