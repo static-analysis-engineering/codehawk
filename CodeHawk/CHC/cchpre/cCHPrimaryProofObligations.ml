@@ -110,22 +110,50 @@ let capture_pos: (int * string * string * int) list ref = ref []
 let capture_sink_key (vid: int) (k: CA.capture_sink_kind_t) (e: exp) (line: int) =
   (vid, CA.capture_sink_kind_tag k, p2s (exp_to_pretty e), line)
 
+(* vid of the parameter -> declared captures (channels none or ret) of an
+   exported function: guarantees of the module *)
+let declared_captures: (int * (capture_channels_t * xpredicate_t)) list ref = ref []
+
 let set_capture_analyses (f: fundec) =
   let params =
     List.filter (fun vinfo ->
         match fenv#get_type_unrolled vinfo.vtype with
         | TPtr _ -> true
         | _ -> false) f.sdecls#get_formals in
+  let declared =
+    let fname = f.svar.vname in
+    if file_contract#is_exported_function fname then
+      file_contract#get_declared_captures fname
+    else
+      [] in
+  (* several declarations all hold: the strongest is the guarantee *)
+  let declared_for (vinfo: varinfo) =
+    List.fold_left (fun acc d ->
+        match (acc, d) with
+        | (_, XCaptures (ArgValue (ParFormal i, ArgNoOffset), CapNone))
+             when i = vinfo.vparam -> Some (CapNone, d)
+        | (None, XCaptures (ArgValue (ParFormal i, ArgNoOffset), CapReturn))
+             when i = vinfo.vparam -> Some (CapReturn, d)
+        | _ -> acc) None declared in
   begin
     capture_pos := [];
     capture_analyses :=
       List.map (fun vinfo ->
           (vinfo, CA.analyze_function_captures f (CA.CSeedParameter vinfo.vid)))
-        (List.sort (fun v1 v2 -> Stdlib.compare v1.vparam v2.vparam) params)
+        (List.sort (fun v1 v2 -> Stdlib.compare v1.vparam v2.vparam) params);
+    declared_captures :=
+      List.filter_map (fun vinfo ->
+          match declared_for vinfo with
+          | Some d -> Some (vinfo.vid, d)
+          | None -> None) params
   end
 
 (* [f an] returns the kind and value of the sink at this position for the
-   parameter analyzed by [an], if any *)
+   parameter analyzed by [an], if any. The proof obligation is a supporting
+   one (it determines the inferred captures of the parameter), except for a
+   parameter of an exported function with declared captures none or ret:
+   then it is a primary proof obligation (PPOguarantee) for every sink not
+   covered by the declaration (a return sink is covered by ret). *)
 let create_capture_pos
       (loc: location)
       (context: program_context_int)
@@ -134,9 +162,21 @@ let create_capture_pos
       match f an with
       | Some (k, e) ->
          let fname = (get_current_function ()).svar.vname in
-         let spomanager = proof_scaffolding#get_spo_manager fname in
+         let pred = PNoCapture (vinfo, e, k) in
+         let guarantee =
+           match (List.assoc_opt vinfo.vid !declared_captures, k) with
+           | (Some (CapReturn, _), CA.CSReturn) -> None
+           | (Some (_, d), _) -> Some d
+           | (None, _) -> None in
          begin
-           spomanager#add_local_spo loc context (PNoCapture (vinfo, e, k));
+           (match guarantee with
+            | Some d ->
+               if !createppos then
+                 (proof_scaffolding#get_ppo_manager fname)#add_guarantee_ppo
+                   loc context pred d
+            | None ->
+               (proof_scaffolding#get_spo_manager fname)#add_local_spo
+                 loc context pred);
            capture_pos := (capture_sink_key vinfo.vid k e loc.line) :: !capture_pos
          end
       | None -> ()) !capture_analyses
