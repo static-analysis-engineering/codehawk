@@ -220,6 +220,10 @@ object (self)
         sideeffects#add ix
       end
 
+  method remove_sideeffect (s: xpredicate_t) =
+    let ix = id#index_xpredicate s in
+    if sideeffects#has ix then sideeffects#remove ix
+
   method get_name = name
 
   method ignore_function = ignorefn
@@ -752,7 +756,34 @@ object (self)
          | Some plist -> List.map (fun (name, _, _) -> name) plist
          | _ -> [] in
        let arraypre = self#get_array_parameter_preconditions xfun.vname fargs in
+       let paramside =
+         match fargs with
+         | Some plist -> convert_parameter_attributes_to_sideeffects plist
+         | None -> [] in
        begin
+         (match paramside with
+          | [] -> ()
+          | _ ->
+             let origins =
+               if H.mem attributeorigins xfun.vname then
+                 H.find attributeorigins xfun.vname
+               else
+                 [] in
+             begin
+               (if not (self#has_function_contract xfun.vname) then
+                  self#add_function_contract xfun.vname pars);
+               List.iter (fun x ->
+                   log_diagnostics_result
+                     ~tag:"get_function_attributes:parameter side effect"
+                     ~msg:xfun.vname
+                     __FILE__ __LINE__
+                     [p2s (xpredicate_to_pretty x)]) paramside;
+               H.replace
+                 attributeorigins
+                 xfun.vname
+                 ((Attr ("noescape", []), true, [], [], paramside) :: origins);
+               List.iter (self#add_sideeffect xfun.vname) paramside
+             end);
          (match arraypre with
           | [] -> ()
           | _ ->
@@ -794,7 +825,9 @@ object (self)
      becomes a return-site proof obligation in the function. Side effects
      of a function with code are used by callers but never checked, so they
      are not taken from attributes (e.g., GCC pure -> preserves-all-memory);
-     they are logged instead. A contract is created only if there is at least
+     they are logged instead. The exception are captures (analyzer issue
+     #79): for an exported function they are checked by primary proof
+     obligations at the capture sinks (get_declared_captures). A contract is created only if there is at least
      one pre- or postcondition, because the presence of a function contract
      makes callers use its postconditions and side effects instead of the
      call-site postcondition assumptions. *)
@@ -828,7 +861,13 @@ object (self)
       | XInitialized (ArgAddressedValue (ArgValue (ParFormal _, _), _)) -> true
       | _ -> false in
     let (outposts, xpost) = List.partition is_outparam_post xpost in
-    let xside = List.concat (List.map (fun (_, _, s) -> s) conditions) in
+    let paramside =
+      match fn.vtype with
+      | TFun (_, Some fargs, _, _) ->
+         convert_parameter_attributes_to_sideeffects fargs
+      | _ -> [] in
+    let xside =
+      (List.concat (List.map (fun (_, _, s) -> s) conditions)) @ paramside in
     let logx kind x =
       log_diagnostics_result
         ~tag:("get_application_function_attributes:" ^ kind)
@@ -836,7 +875,13 @@ object (self)
         __FILE__ __LINE__
         [p2s (xpredicate_to_pretty x)] in
     begin
-      List.iter (logx "side effect not used (not checked)") xside;
+      List.iter (fun x ->
+          match x with
+          | XCaptures _ ->
+             logx
+               ("declared captures (checked by primary proof obligations if "
+                ^ "exported)") x
+          | _ -> logx "side effect not used (not checked)" x) xside;
       List.iter (logx "out-parameter postcondition not used (not checked)")
         outposts;
       (match xside with
@@ -871,7 +916,53 @@ object (self)
     begin
       List.iter self#get_function_attributes xfuns;
       List.iter self#get_application_function_attributes appfns;
-      List.iter self#get_globalvar_attributes gvars
+      List.iter self#get_globalvar_attributes gvars;
+      self#check_captures_declarations
+    end
+
+  (* Well-formedness of the captures declarations (analyzer issue #79): an
+     argument that a postcondition relates to the return value may leave the
+     function through the return value; a conflicting captures(i, none) is
+     reported and weakened to captures(i, ret). *)
+  method private check_captures_declarations =
+    let report fname s =
+      log_error_result
+        ~tag:"captures well-formedness"
+        ~msg:fname
+        __FILE__ __LINE__
+        [p2s (xpredicate_to_pretty s)
+         ^ " contradicts a postcondition on the return value; weakened to ret"] in
+    let weaken s =
+      match s with
+      | XCaptures (t, _) -> XCaptures (t, CapReturn)
+      | _ -> s in
+    begin
+      List.iter (fun (fc: function_contract_int) ->
+          let posts = fc#get_postconditions @ fc#get_error_postconditions in
+          List.iter (fun s ->
+              begin
+                report fc#get_name s;
+                fc#remove_sideeffect s;
+                fc#add_sideeffect (weaken s)
+              end) (captures_declaration_conflicts posts fc#get_sideeffects))
+        self#get_function_contracts;
+      H.iter (fun fname sides ->
+          let posts =
+            if H.mem functioncontracts fname then
+              let fc = H.find functioncontracts fname in
+              fc#get_postconditions @ fc#get_error_postconditions
+            else
+              [] in
+          match captures_declaration_conflicts posts sides with
+          | [] -> ()
+          | conflicts ->
+             begin
+               List.iter (report fname) conflicts;
+               H.replace declaredsideeffects fname
+                 (List.map (fun s ->
+                      if List.mem s conflicts then weaken s else s) sides)
+             end)
+        (H.copy declaredsideeffects)
     end
 
   method private write_xml_global_variables (node:xml_element_int) =
@@ -964,6 +1055,13 @@ object (self)
            end) xfuns)
 
   method is_exported_function (name: string) = H.mem exportedfunctions name
+
+  method get_declared_captures (name: string) =
+    if H.mem declaredsideeffects name then
+      List.filter (fun s -> match s with XCaptures _ -> true | _ -> false)
+        (H.find declaredsideeffects name)
+    else
+      []
 
   (* The exported application functions of this file with their declared
      contract: postconditions are guarantees (primary proof obligations),
