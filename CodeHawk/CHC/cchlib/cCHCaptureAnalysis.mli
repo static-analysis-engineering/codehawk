@@ -41,7 +41,7 @@ open CCHBasicTypes
     address of a local variable (caller side: decides whether the local
     escapes).
 
-    The analysis is the first step of the design of captures(i, C)"). It is purely
+    The analysis is the first step of the design of captures(i, C). It is purely
     syntactic and flow-insensitive; it does not use invariants or function
     summaries. Its result is a list of {e sinks}; deciding whether a sink is
     acceptable (e.g., a call argument passed to a parameter that does not

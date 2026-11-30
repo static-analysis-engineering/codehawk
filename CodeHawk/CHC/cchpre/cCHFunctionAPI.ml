@@ -79,6 +79,9 @@ object (self)
 
   (* guarantee postconditions of this function *)
   val postcondition_guarantees = H.create 3
+
+  (* guarantee side effects of this function (inferred captures) *)
+  val sideeffect_guarantees = H.create 3
   val frame_assumptions = H.create 3   (* (callee vid, xpredicate index) *)
 
   (* library calls made by this function: (header, function name) -> count *)
@@ -249,6 +252,11 @@ object (self)
     if H.mem postcondition_guarantees index then () else
       H.add postcondition_guarantees index pc
 
+  method add_sideeffect_guarantee (se: xpredicate_t) =
+    let index = id#index_xpredicate se in
+    if H.mem sideeffect_guarantees index then () else
+      H.add sideeffect_guarantees index se
+
   method add_unevaluated (p:po_predicate_t) (xindex:int) =
     let index = pd#index_po_predicate p in
     let entry =
@@ -295,6 +303,9 @@ object (self)
   method get_postcondition_guarantees =
     H.fold (fun _ v r -> v::r) postcondition_guarantees []
 
+  method get_sideeffect_guarantees =
+    H.fold (fun _ v r -> v::r) sideeffect_guarantees []
+
   method private get_unevaluated =
     List.sort
       (fun (p,_) (q,_) -> Stdlib.compare p q)
@@ -312,6 +323,7 @@ object (self)
     let hhnode = xmlElement "global-assumption-requests" in
     let ppnode = xmlElement "postcondition-requests" in
     let ggnode = xmlElement "postcondition-guarantees" in
+    let sgnode = xmlElement "sideeffect-guarantees" in
     let fanode = xmlElement "frame-assumptions" in
     let llnode = xmlElement "library-calls" in
     let mmnode = xmlElement "missing-summaries" in
@@ -361,6 +373,13 @@ object (self)
                 id#write_xml_xpredicate gnode g;
                 gnode
               end) self#get_postcondition_guarantees));
+      (sgnode#appendChildren
+         (List.map (fun g ->
+              let gnode = xmlElement "sg" in
+              begin
+                id#write_xml_xpredicate gnode g;
+                gnode
+              end) self#get_sideeffect_guarantees));
       (llnode#appendChildren
          (List.map (fun ((header,fname),count) ->
               let lnode = xmlElement "lc" in
@@ -401,7 +420,8 @@ object (self)
             node#appendChildren [xxnode]
           end);
       node#appendChildren
-        [aanode; ccnode; hhnode; ppnode; ggnode; fanode; llnode; mmnode; unode]
+        [aanode; ccnode; hhnode; ppnode; ggnode; sgnode; fanode; llnode;
+         mmnode; unode]
     end
 
   method read_xml (node:xml_element_int) =
@@ -428,6 +448,10 @@ object (self)
           let g = id#read_xml_xpredicate gnode in
           self#add_postcondition_guarantee g)
                 (getcc "postcondition-guarantees" "gg");
+      (if hasc "sideeffect-guarantees" then
+         List.iter (fun gnode ->
+             self#add_sideeffect_guarantee (id#read_xml_xpredicate gnode))
+           (getcc "sideeffect-guarantees" "sg"));
       (if hasc "frame-assumptions" then
          List.iter (fun fnode ->
              self#add_frame_assumption

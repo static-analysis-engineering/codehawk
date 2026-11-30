@@ -936,6 +936,7 @@ let show_function_guarantees_dialog cfilename fname parent =
           row := !row + 1) lst in
     () in
   let _ = addframe "postcondition guarantees" fnApi#get_postcondition_guarantees in
+  let _ = addframe "side-effect guarantees" fnApi#get_sideeffect_guarantees in
   let _ =
     if file_contract#has_function_contract fname then
       let fncontract = file_contract#get_function_contract fname in
