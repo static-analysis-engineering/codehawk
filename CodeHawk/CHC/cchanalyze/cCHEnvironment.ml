@@ -623,7 +623,7 @@ object(self)
 
   method get_fn_entry_call_var = self#mk_fn_entry_call_var
 
-  method get_errno_write_var (context:program_context_int) = 
+  method get_errno_write_var (context:program_context_int) =
     let ictxt = ccontexts#index_context context in
     let v = self#mk_augmentation_variable "$errno_written$" "errno_write" (ictxt) SYM_VAR_TYPE in
     H.add errno_write_variables v#getIndex v;
@@ -859,16 +859,26 @@ object(self)
     let rvar = vmgr#mk_exp_return_value loc pctxt callee args t in
     self#add_chifvar rvar NUM_VAR_TYPE
 
+  (* An address-taken formal is read and written through its stack memory
+     variable (mk_program_var, translate_lval); the memory variable is also
+     initialized with the initial value (C11 6.9.1p9), next to the local
+     variable. *)
   method private register_formal (vinfo:varinfo) (vt:variable_type_t) =
+    let with_memvar offset t ((name, ty, _chifvar, vInit) as entry) =
+      if vinfo.vaddrof then
+        [entry; (name, ty, self#mk_stack_memory_variable vinfo offset t vt, vInit)]
+      else
+        [entry] in
     match file_environment#get_type_unrolled vinfo.vtype with
     | TComp (ckey,_) ->
        let cinfo = file_environment#get_comp ckey in
-       List.map (fun f ->
+       List.concat_map (fun f ->
            let offset = Field ((f.fname,f.fckey),NoOffset) in
            let cVar = vmgr#mk_local_variable vinfo offset in
            let chifvar = self#add_chifvar cVar vt in
            let vInit = self#mk_initial_value chifvar f.ftype vt in
-           (cVar#get_name,f.ftype,chifvar,vInit)) cinfo.cfields
+           with_memvar offset f.ftype
+             (cVar#get_name, f.ftype, chifvar, vInit)) cinfo.cfields
     | t ->
        let cVar = vmgr#mk_local_variable vinfo NoOffset  in
        let chifvar = self#add_chifvar cVar vt in
@@ -887,26 +897,36 @@ object(self)
          | _ ->
             vInit in
        (* let chifvInit = self#add_chifvar vInit vt in *)
-       [(vinfo.vname, t, chifvar, vInit)]
+       with_memvar NoOffset t (vinfo.vname, t, chifvar, vInit)
 
   method register_formals (formals: varinfo list) (vt:variable_type_t) =
     List.concat (List.map (fun v -> self#register_formal v vt) formals)
 
+  (* An address-taken global is read and written through its global memory
+     variable; the memory variable is also initialized with the initial
+     value at function entry. *)
   method private register_global (vinfo:varinfo) (vt:variable_type_t) =
+    let with_memvar offset t ((name, ty, _chifvar, vInit) as entry) =
+      if vinfo.vaddrof then
+        [entry;
+         (name, ty, self#mk_global_memory_variable vinfo offset t vt, vInit)]
+      else
+        [entry] in
     match file_environment#get_type_unrolled vinfo.vtype with
     | TComp (ckey,_) ->
        let cinfo = file_environment#get_comp ckey in
-       List.map (fun f ->
+       List.concat_map (fun f ->
            let offset  = Field ((f.fname,f.fckey),NoOffset) in
            let cVar = vmgr#mk_local_variable vinfo offset in
            let chifvar = self#add_chifvar cVar vt in
            let vInit = self#mk_initial_value chifvar f.ftype vt in
-           (cVar#get_name,f.ftype,chifvar,vInit)) cinfo.cfields
+           with_memvar offset f.ftype
+             (cVar#get_name, f.ftype, chifvar, vInit)) cinfo.cfields
     | t ->
        let cVar = vmgr#mk_global_variable vinfo NoOffset in
        let chifvar = self#add_chifvar cVar vt in
        let vInit = self#mk_initial_value chifvar vinfo.vtype vt in
-       [(vinfo.vname,t,chifvar,vInit)]
+       with_memvar NoOffset t (vinfo.vname, t, chifvar, vInit)
 
   method register_globals (globals:varinfo list) (vt:variable_type_t) =
     List.concat (List.map (fun v -> self#register_global v vt) globals)
@@ -1048,16 +1068,32 @@ object(self)
   method get_parameters =
     self#get_variables_filtered vmgr#is_fixed_value
 
+  (* The variable that holds the value of [vinfo] (at an offset). For an
+     address-taken variable that is its memory variable (stack or global
+     base): the translator reads and writes only that variable; the local or
+     global variable is assigned only at function entry and its facts may be
+     stale. *)
   method get_vinfo_offset (v:variable_t) (vinfo:varinfo) =
+    (* the memory variable of an address-taken scalar has offset [0] (for an
+       array or struct, [0] is a part of the object) *)
+    let is_whole_object (offset: offset) =
+      match offset with
+      | NoOffset -> true
+      | Index (Const (CInt (i64, _, _)), NoOffset) ->
+         Int64.equal i64 Int64.zero
+         && (match fenv#get_type_unrolled vinfo.vtype with
+             | TArray _ | TComp _ -> false
+             | _ -> true)
+      | _ -> false in
     if self#is_local_variable v then
       let (vvinfo,offset) = self#get_local_variable v in
-      if vvinfo.vid = vinfo.vid then
+      if vvinfo.vid = vinfo.vid && not vinfo.vaddrof then
         Some offset
       else
         None
     else if self#is_global_variable v then
       let (vvinfo,offset) = self#get_global_variable v in
-      if vvinfo.vid = vinfo.vid then
+      if vvinfo.vid = vinfo.vid && not vinfo.vaddrof then
         Some offset
       else
         None
@@ -1066,10 +1102,14 @@ object(self)
       match memref#get_base with
       | CStackAddress stackvar when self#is_local_variable stackvar ->
          let (vvinfo,voffset) = self#get_local_variable stackvar in
-         if vvinfo.vid = vinfo.vid then
-           match offset with
-           | NoOffset -> Some voffset
-           | _ -> None
+         if vvinfo.vid = vinfo.vid && is_whole_object offset then
+           Some voffset
+         else
+           None
+      | CGlobalAddress gvar when self#is_global_variable gvar ->
+         let (vvinfo, voffset) = self#get_global_variable gvar in
+         if vvinfo.vid = vinfo.vid && is_whole_object offset then
+           Some voffset
          else
            None
       | _ -> None
