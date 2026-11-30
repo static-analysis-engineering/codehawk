@@ -309,6 +309,7 @@ let check_no_capture
                            | StartOf (Var (_, vid), NoOffset))) ->
        CHTraceResult.tfold_default
          (fun vinfo ->
+           let _ = poq#set_vinfo_diagnostic_invariants vinfo in
            List.filter_map (fun (inv, offset) ->
                match (offset, inv#get_fact) with
                | (NoOffset, NonRelationalFact (v, _))
