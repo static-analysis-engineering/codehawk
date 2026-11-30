@@ -36,10 +36,12 @@ open CCHAnalysisTypes
 
     [PNoCapture (p, e, k)] states that the value of [e], at a capture sink of
     kind [k] (see {!CCHCaptureAnalysis}), does not carry the provenance of
-    the pointer parameter [p]. The proof obligations are created as local 
-    supporting proof obligations at the sinks found by the capture analysis; 
-    their outcome determines the capture channels of the parameter, not a 
-    defect.
+    the pointer parameter [p]. The proof obligations are local supporting
+    proof obligations at the sinks found by the capture analysis, whose
+    outcome determines the inferred captures of the parameter (not a
+    defect; see [CCHSideEffect.record_capture_guarantees]), or, for an
+    exported function with declared captures, primary proof obligations
+    (guarantees).
 
     Only an exact value invariant on [e] ([inv#expr]) is used; symbolic
     bounds are bounds, not values, and say nothing about provenance.
@@ -48,16 +50,31 @@ open CCHAnalysisTypes
       string-literal, or (callee) stack base, or the initial value of a
       global variable or of another parameter (the provenance of another
       argument is covered by the proof obligations of that parameter).
+    - Safe (call argument [j] of a direct call): the callee declares or
+      guarantees [captures(j, none)], or [captures(j, ret)] with a pointer
+      return type (the result is then a derived value, tracked by the
+      capture analysis of this function). With ret and a non-pointer return
+      type, the argument may be exposed through an integer: open.
+    - Safe (stored call result): the callee declares or guarantees
+      [captures(j, none)].
+    - The captures of the callee come from its library summary, the
+      declared captures of an exported function defined in the same file,
+      its file contract (contract file, companions, attributes on the
+      declaration), or the post assumptions of the call site (guarantees
+      inferred for the callee in an earlier round, distributed by the python
+      front end); the strongest applies. The proof depends on it
+      ([PostAssumption]).
     - Violation: the value of [e] is the initial value of [p], possibly with
       an offset, at a sink of kind store, return, conversion, address of a
       copy, or inline-assembly operand. For a return sink the violation
       means that [p] is captured through the return value (channel ret).
-      As for all violations, it holds for the executions that reach the
-      sink.
-    - Open: otherwise. A call argument or a stored call result is never a
-      violation here: whether it captures depends on the captures guarantee
-      of the callee, which is not yet used (step 3 of the design); its
-      diagnostic says so.
+      A stored call result is a violation if the callee declares
+      [captures(j, ret)] and a postcondition that relates the return value
+      to argument [j] (e.g., memcpy: [return == s1]), and the argument is
+      (based on) the initial value of [p]. As for all violations, it holds
+      for the executions that reach the sink.
+    - Open: otherwise, including the arguments of indirect calls and
+      callees without captures.
 *)
 
 val check_no_capture:

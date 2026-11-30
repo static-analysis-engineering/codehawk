@@ -136,18 +136,47 @@ let is_noncapturing_library_function (fname: string): bool =
 (* Escape analysis (flow-insensitive, syntactic): collects the locals
    (including formals) whose address may be stored where a callee can reach
    it. The address of a local does not escape when it is dereferenced
-   directly (possibly after pointer arithmetic or casts), occurs only in an
-   unevaluated sizeof/alignof operand, or is passed as an argument to a
-   non-capturing library function with a summary. Every other occurrence
-   (assignment, argument of any other call, return, comparison, inline
-   assembly operand) is an escape. *)
-class escape_collector_t (localvids: int list) =
+   directly (possibly after pointer arithmetic or casts), or occurs only in an
+   unevaluated sizeof/alignof operand. Every other occurrence (assignment,
+   return, comparison, inline assembly operand, argument of a call) is an
+   escape, except for the arguments of direct calls below.
+
+   Direct calls: the address of a local passed directly as argument j (f(&x),
+   f(&x.fld), f(arr), possibly with casts or pointer arithmetic) does not
+   escape if the callee has captures(j, none) (CCHCalleeCaptures: library
+   summary, declared captures of an exported function in this file, file
+   contract, or the guarantee inferred for an application function), or
+   captures(j, ret) and the result of the call is discarded. Writes through
+   the argument during the call itself are covered by the write frame of the
+   callee in the call translator (arg_written_abstracts, or the side effects
+   of the summary); the captures remove the abstraction at the later calls
+   only. A copy of the address (q = &x; f(q)) remains an escape. Each
+   argument is decided separately, so f(&x, &x) makes x escape if either
+   parameter may capture.
+
+   A library function with a summary but without captures for the parameter
+   keeps the earlier rule (the address does not escape, unless the function
+   is in capturing_library_functions), but only if the result is discarded
+   or is not a pointer: a pointer result may be derived from the argument
+   (strchr, getcwd, inet_ntop, ...), and writes through it are not
+   attributed to the local.
+
+   Every use of the captures of a callee that keeps a local from escaping is
+   recorded (relaxations): the invariants of the function depend on it, and
+   the proof obligations discharged by those invariants carry no dependency
+   on it, so it is recorded for the function as a whole (function api, frame
+   assumptions). *)
+class escape_collector_t
+        (caller: string) (fdecls: cfundeclarations_int) (localvids: int list) =
 object (self)
   inherit CCHTypesTransformer.block_walker_t as super
 
   val escaped = new CHUtils.IntCollections.set_t
+  val mutable relaxations: (int * xpredicate_t) list = []
 
   method escaped = escaped#toList
+
+  method relaxations = List.rev relaxations
 
   method private escape (vid: int) =
     if List.mem vid localvids then escaped#add vid
@@ -183,7 +212,7 @@ object (self)
     | _ -> ()
 
   (* [e] is used as an address that is dereferenced (or passed to a
-     non-capturing function): a direct address of a local does not escape *)
+     non-capturing parameter): a direct address of a local does not escape *)
   method private deref (e: exp) =
     match e with
     | AddrOf (Var _, off) | StartOf (Var _, off) -> self#offset off
@@ -194,6 +223,24 @@ object (self)
          self#exp e2
        end
     | _ -> self#exp e
+
+  (* true if [e] is (based on) the address of a local, as recognized by
+     deref *)
+  method private is_local_address (e: exp) =
+    match e with
+    | AddrOf (Var (_, vid), _) | StartOf (Var (_, vid), _) ->
+       List.mem vid localvids
+    | CastE (_, e) -> self#is_local_address e
+    | BinOp ((PlusPI | IndexPI | MinusPI), e1, _, _) -> self#is_local_address e1
+    | _ -> false
+
+  method private nonescaping_arg (fvid: int) (pc: xpredicate_t) (a: exp) =
+    begin
+      (if self#is_local_address a
+          && not (List.mem (fvid, pc) relaxations) then
+         relaxations <- (fvid, pc) :: relaxations);
+      self#deref a
+    end
 
   method private lval ((lhost, off): lval) =
     begin
@@ -221,14 +268,48 @@ object (self)
 
   method! walk_calltarget (e: exp) = self#exp e
 
+  (* complete traversal: block_walker_t skips the bodies of try statements *)
+  method! walk_stmtkind (k: stmtkind) =
+    match k with
+    | TryFinally (b1, b2, _) ->
+       begin
+         self#walk_block b1;
+         self#walk_block b2
+       end
+    | TryExcept (b1, (il, e), b2, _) ->
+       begin
+         self#walk_block b1;
+         List.iter self#walk_instr il;
+         self#exp e;
+         self#walk_block b2
+       end
+    | _ -> super#walk_stmtkind k
+
   method! walk_instr (i: instr) =
     match i with
-    | Call (lhs, (Lval (Var (fname, _), NoOffset) as f), args, _)
-         when is_noncapturing_library_function fname ->
+    | Call (lhs, (Lval (Var (fname, fvid), NoOffset) as f), args, _) ->
+       let discarded = match lhs with None -> true | Some _ -> false in
+       let pointer_result =
+         match returntype_of_exp fdecls f with
+         | Ok rt ->
+            (match file_environment#get_type_unrolled rt with
+             | TPtr _ -> true
+             | _ -> false)
+         | Error _ -> true in
        begin
          (match lhs with Some lv -> self#lval lv | None -> ());
          self#exp f;
-         List.iter self#deref args
+         List.iteri (fun i0 a ->
+             match CCHCalleeCaptures.callee_captures
+                     ~caller fname fvid (i0 + 1) with
+             | Some (CapNone, pc, _, _) -> self#nonescaping_arg fvid pc a
+             | Some (CapReturn, pc, _, _) when discarded ->
+                self#nonescaping_arg fvid pc a
+             | Some _ -> self#exp a
+             | None when is_noncapturing_library_function fname
+                         && (discarded || not pointer_result) ->
+                self#deref a
+             | None -> self#exp a) args
        end
     | Asm (_, _, outputs, inputs, _, _) ->
        begin
@@ -259,9 +340,22 @@ object(self)
   val escaped_locals =
     let localvids =
       List.map (fun v -> v.vid) (f.sdecls#get_formals @ f.sdecls#get_locals) in
-    let coll = new escape_collector_t localvids in
+    let coll = new escape_collector_t f.svar.vname f.sdecls localvids in
     begin
       coll#walk_block f.sbody;
+      (* the captures used to keep locals from escaping: the invariants of
+         the function depend on them *)
+      (try
+         let fApi = proof_scaffolding#get_function_api f.svar.vname in
+         List.iter (fun (fvid, pc) -> fApi#add_frame_assumption fvid pc)
+           coll#relaxations
+       with
+       | CCHFailure p ->
+          log_diagnostics_result
+            ~tag:"escape analysis: frame assumptions not recorded"
+            ~msg:f.svar.vname
+            __FILE__ __LINE__
+            [CHPrettyUtil.pretty_to_string p]);
       coll#escaped
     end
 

@@ -161,7 +161,7 @@ let get_postconditions
        end
 
 
-let get_sideeffects
+let get_all_sideeffects
       (caller:string)
       (callee:string option)
       (context:program_context_int):annotated_xpredicate_t list =
@@ -174,11 +174,11 @@ let get_sideeffects
           if proof_scaffolding#has_direct_callsite caller context then
             let directcallsite =
               proof_scaffolding#get_direct_callsite caller context in
-            directcallsite#get_postassumes
+            directcallsite#get_postassumes @ directcallsite#get_sideassumes
           else if proof_scaffolding#has_indirect_callsite caller context then
             let indirectcallsite =
               proof_scaffolding#get_indirect_callsite caller context in
-            indirectcallsite#get_postassumes
+            indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
           else
             begin
               ch_error_log#add
@@ -192,7 +192,7 @@ let get_sideeffects
      if proof_scaffolding#has_indirect_callsite caller context then
        let indirectcallsite =
          proof_scaffolding#get_indirect_callsite caller context in
-       indirectcallsite#get_postassumes
+       indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
      else
        begin
          ch_error_log#add
@@ -201,6 +201,18 @@ let get_sideeffects
                 STR "Caller: "; STR caller; STR "; context: "; context#toPretty]);
          []
        end
+
+
+(* Captures are excluded: they constrain the provenance of the arguments, not
+   the state after the call, and their presence must not turn an empty list
+   of side effects (arguments abstracted by the translators) into a non-empty
+   one (only the listed effects applied). *)
+let get_sideeffects
+      (caller:string)
+      (callee:string option)
+      (context:program_context_int):annotated_xpredicate_t list =
+  List.filter (fun (p, _) -> match p with XCaptures _ -> false | _ -> true)
+    (get_all_sideeffects caller callee context)
 
 
 (* Memory variables of [memref] that overlap with the region at [regionoff] *)

@@ -193,11 +193,11 @@ object (self)
            if proof_scaffolding#has_direct_callsite fname callcontext then
              let directcallsite =
                proof_scaffolding#get_direct_callsite fname callcontext in
-             directcallsite#get_postassumes
+             directcallsite#get_postassumes @ directcallsite#get_sideassumes
            else if proof_scaffolding#has_indirect_callsite fname callcontext then
              let indirectcallsite =
                proof_scaffolding#get_indirect_callsite fname callcontext in
-             indirectcallsite#get_postassumes
+             indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
            else
              []
     else
