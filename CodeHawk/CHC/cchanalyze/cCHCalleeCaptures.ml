@@ -64,6 +64,19 @@ let get_summary (fname: string): function_summary_t option =
     None
 
 
+(* The postconditions that hold on every outcome of the call: all
+   postconditions if there are no error postconditions, otherwise those that
+   are also error postconditions. A postcondition of the success outcome alone
+   (e.g., strchr: return >= s, with the error outcome return == NULL) does not
+   hold on every execution, and a violation cannot be based on it without a
+   witness that the success outcome is feasible. *)
+let every_outcome_posts
+      (posts: xpredicate_t list) (errorposts: xpredicate_t list) =
+  match errorposts with
+  | [] -> posts
+  | _ -> List.filter (fun p -> List.mem p errorposts) posts
+
+
 let callee_conditions
       ~(caller: string) (fname: string) (fvid: int)
     : (capture_source_t * xpredicate_t list * xpredicate_t list) =
@@ -71,12 +84,15 @@ let callee_conditions
   | Some fs ->
      (CapFromSummary,
       List.map fst fs.fs_sideeffects,
-      List.map fst (fs.fs_postconditions @ fs.fs_error_postconditions))
+      every_outcome_posts
+        (List.map fst fs.fs_postconditions)
+        (List.map fst fs.fs_error_postconditions))
   | None ->
      let contractposts () =
        if file_contract#has_function_contract fname then
          let fc = file_contract#get_function_contract fname in
-         fc#get_postconditions @ fc#get_error_postconditions
+         every_outcome_posts
+           fc#get_postconditions fc#get_error_postconditions
        else
          [] in
      if file_contract#is_exported_function fname then
@@ -93,10 +109,9 @@ let callee_conditions
        let sa =
          List.concat_map (fun (cs: CCHPreTypes.direct_callsite_int) ->
              List.map fst cs#get_sideassumes) callsites in
-       let pa =
-         List.concat_map (fun (cs: CCHPreTypes.direct_callsite_int) ->
-             List.map fst cs#get_postassumes) callsites in
-       (CapFromGuarantee, sa, pa)
+       (* the post assumptions of a call site do not distinguish the outcomes
+          of the callee, so none of them is known to hold on every outcome *)
+       (CapFromGuarantee, sa, [])
 
 
 let callee_captures

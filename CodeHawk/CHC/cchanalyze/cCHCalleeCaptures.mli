@@ -54,16 +54,18 @@ type capture_source_t =
   (** side-effect assumptions of the call sites of the callee in the
       caller: side-effect guarantees inferred for an application function
       in an earlier round, distributed by the python front end (the same
-      for all call sites of a callee); the postconditions are the post
-      assumptions of those call sites *)
+      for all call sites of a callee); no postconditions are used (the post
+      assumptions of the call sites do not distinguish outcomes) *)
 
 val capture_source_to_string: capture_source_t -> string
 
 (** [callee_captures ~caller fname fvid j] returns the captures of parameter
     [j] (1-based) of the direct callee [fname] (vid [fvid]) as seen from
     the function [caller]: the channels, the predicate (the dependency), the
-    postconditions of the callee (for the relation of the return value to
-    the argument), and the source. The sources are tried in the order
+    postconditions of the callee that hold on every outcome of the call (for
+    the relation of the return value to the argument; a postcondition of the
+    success outcome alone is excluded, and so are the post assumptions of
+    the call sites, which do not distinguish outcomes), and the source. The sources are tried in the order
     summary, declared (exported, same file), contract, guarantee; within the
     first source that applies, several captures of [j] all hold and the
     strongest is returned. [None] if there are none (callers assume

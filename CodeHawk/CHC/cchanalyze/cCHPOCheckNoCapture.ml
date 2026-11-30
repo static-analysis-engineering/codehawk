@@ -297,7 +297,27 @@ let check_no_capture
       (param: varinfo)
       (e: exp)
       (kind: capture_sink_kind_t) =
-  let invs = poq#get_invariants 2 in
+  (* At an address-of sink (&v, v the parameter) the exposed value is the
+     content of v at this point, not the address of v (which always has a
+     stack base). v is address-taken, so its content is represented by the
+     memory variable at the stack address of v; the facts of the local
+     variable v are not updated by assignments to an address-taken v (they
+     may still give the initial value), and are not used. *)
+  let invs =
+    match (kind, e) with
+    | (CSAddressOfCopy _, (AddrOf (Var (_, vid), NoOffset)
+                           | StartOf (Var (_, vid), NoOffset))) ->
+       CHTraceResult.tfold_default
+         (fun vinfo ->
+           List.filter_map (fun (inv, offset) ->
+               match (offset, inv#get_fact) with
+               | (NoOffset, NonRelationalFact (v, _))
+                    when poq#env#is_memory_variable v -> Some inv
+               | _ -> None) (poq#get_vinfo_offset_values vinfo))
+         []
+         (poq#env#get_varinfo vid)
+    | (CSAddressOfCopy _, _) -> []
+    | _ -> poq#get_invariants 2 in
   let _ = poq#set_diagnostic_invariants 2 in
   let checker = new no_capture_checker_t poq param e kind invs in
   checker#check_safe || checker#check_violation || checker#check_delegation
