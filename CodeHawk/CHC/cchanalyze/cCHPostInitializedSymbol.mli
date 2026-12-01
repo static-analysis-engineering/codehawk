@@ -64,7 +64,10 @@ type t = {
                                -1 if the condition is [Always] *)
     pi_prior_index: int;   (** index of the prior-state variable;
                                -1 if the condition is [Always] *)
-    pi_condition: condition_t
+    pi_condition: condition_t;
+    pi_field: string option (** the field of the object addressed by the
+                                argument ([initialized(arg_i->f)]); [None]
+                                for the whole object *)
   }
 
 val to_symbol: t -> symbol_t
@@ -76,8 +79,9 @@ val from_symbol: symbol_t -> t option
 val is_post_initialized_symbol: symbol_t -> bool
 
 (** [success_condition epcs] is the success outcome, given the callee's error
-    postconditions [epcs]: [Always] if [epcs] is empty; the complement of a
-    single comparison of the return value with a constant otherwise. Returns
+    postconditions [epcs] (writes-errno is ignored): [Always] if [epcs] is
+    empty; the complement of a single comparison of the return value with a
+    constant otherwise. Returns
     [None] if the error outcome cannot be expressed that way (in that case no
     postcondition is applied at the call). *)
 val success_condition: CCHLibTypes.xpredicate_t list -> condition_t option

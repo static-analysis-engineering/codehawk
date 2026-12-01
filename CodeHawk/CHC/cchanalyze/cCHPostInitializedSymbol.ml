@@ -28,8 +28,10 @@
 (* Encoding (see the .mli for the semantics):
    symbol: base name "post-initialized", attributes
      [callee name; callee vid; call line; argument index;
-      return-value variable index; prior-state variable index; condition]
-   with condition "tt" (unconditional), "in:<lb>:<ub>" (bounds "inf" when
+      return-value variable index; prior-state variable index; condition;
+      field]
+   where the field attribute is present only for a field of the object (no
+   field attribute: the whole object), and condition "tt" (unconditional), "in:<lb>:<ub>" (bounds "inf" when
    absent), or "ne:<c>". *)
 
 (* chlib *)
@@ -48,7 +50,8 @@ type t = {
     pi_arg: int;            (* argument index (starting at 1) *)
     pi_rv_index: int;       (* -1 if there is no condition *)
     pi_prior_index: int;    (* -1 if there is no condition *)
-    pi_condition: condition_t
+    pi_condition: condition_t;
+    pi_field: string option (* None: the whole object *)
   }
 
 let basename = "post-initialized"
@@ -72,13 +75,14 @@ let condition_from_string (s: string): condition_t option =
 
 let to_symbol (p: t): symbol_t =
   new symbol_t
-    ~atts:[p.pi_callee;
-           string_of_int p.pi_callee_vid;
-           string_of_int p.pi_line;
-           string_of_int p.pi_arg;
-           string_of_int p.pi_rv_index;
-           string_of_int p.pi_prior_index;
-           condition_to_string p.pi_condition]
+    ~atts:([p.pi_callee;
+            string_of_int p.pi_callee_vid;
+            string_of_int p.pi_line;
+            string_of_int p.pi_arg;
+            string_of_int p.pi_rv_index;
+            string_of_int p.pi_prior_index;
+            condition_to_string p.pi_condition]
+           @ (match p.pi_field with Some f -> [f] | None -> []))
     basename
 
 let is_post_initialized_symbol (s: symbol_t) = s#getBaseName = basename
@@ -86,7 +90,9 @@ let is_post_initialized_symbol (s: symbol_t) = s#getBaseName = basename
 let from_symbol (s: symbol_t): t option =
   if is_post_initialized_symbol s then
     match s#getAttributes with
-    | [callee; vid; line; argix; rvix; priorix; cond] ->
+    | callee :: vid :: line :: argix :: rvix :: priorix :: cond :: rest
+         when List.length rest <= 1 ->
+       let field = match rest with [] -> None | f :: _ -> Some f in
        (try
           (match condition_from_string cond with
            | Some c ->
@@ -97,7 +103,8 @@ let from_symbol (s: symbol_t): t option =
                   pi_arg = int_of_string argix;
                   pi_rv_index = int_of_string rvix;
                   pi_prior_index = int_of_string priorix;
-                  pi_condition = c }
+                  pi_condition = c;
+                  pi_field = field }
            | None -> None)
         with Failure _ -> None)
     | _ -> None
@@ -112,6 +119,8 @@ let success_condition
       (epcs: CCHLibTypes.xpredicate_t list): condition_t option =
   let open CCHBasicTypes in
   let open CCHLibTypes in
+  (* writes-errno describes the error outcome; it is not a discriminator *)
+  let epcs = List.filter (fun p -> p <> XWritesErrno) epcs in
   match epcs with
   | [] -> Some Always
   | [XRelationalExpr (op, ReturnValue, NumConstant n)] ->
@@ -132,10 +141,16 @@ let success_condition
 let postcondition (p: t): CCHLibTypes.xpredicate_t =
   let open CCHLibTypes in
   XInitialized
-    (ArgAddressedValue (ArgValue (ParFormal p.pi_arg, ArgNoOffset), ArgNoOffset))
+    (ArgAddressedValue
+       (ArgValue (ParFormal p.pi_arg, ArgNoOffset),
+        (match p.pi_field with
+         | Some f -> ArgFieldOffset (f, ArgNoOffset)
+         | None -> ArgNoOffset)))
 
 let to_pretty (p: t) =
   LBLOCK [
       STR basename; STR "("; STR p.pi_callee; STR "@";
-      INT p.pi_line; STR ", "; STR (condition_to_string p.pi_condition);
+      INT p.pi_line;
+      (match p.pi_field with Some f -> STR (", ->" ^ f) | None -> STR "");
+      STR ", "; STR (condition_to_string p.pi_condition);
       STR ")"]
