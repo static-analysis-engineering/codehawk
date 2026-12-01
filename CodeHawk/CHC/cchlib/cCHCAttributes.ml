@@ -190,6 +190,30 @@ let convert_attribute_to_function_conditions
               end) [] attrparams in
      ([], post, [])
 
+  | Attr (("chkc_captures_none" | "chkc_captures_ret" | "chkc_captures_all")
+          as aname,
+          attrparams) ->
+     let channels =
+       match aname with
+       | "chkc_captures_none" -> CapNone
+       | "chkc_captures_ret" -> CapReturn
+       | _ -> CapAll in
+     let se =
+       List.fold_left (fun acc attrparam ->
+           match attrparam with
+           | AInt i when i >= 1 -> (XCaptures (arg i, channels)) :: acc
+           | _ ->
+              begin
+                log_info
+                  ("attribute conversion for %s: parameter %s not recognized "
+                   ^^ "(excluded) [%s:%d]")
+                  name
+                  (attrparam_to_string attrparam)
+                  __FILE__ __LINE__;
+                acc
+              end) [] attrparams in
+     ([], [], List.rev se)
+
   | Attr ("chkc_preserves_memory", attrparams) ->
      let se =
        List.fold_left (fun acc attrparam ->
@@ -255,6 +279,90 @@ let convert_attribute_to_error_postconditions
   | Attr ("chkc_error_returns_ne", params) -> relational Ne params
   | Attr ("chkc_error_returns_null", []) -> [XNull ReturnValue]
   | _ -> []
+
+
+(* Array parameters declared with static (C11 6.7.6.3p7): T a[static N]
+   requires the argument to point to the first element of an array of at
+   least N elements, hence non-null. CIL adjusts the parameter to a pointer
+   with the attributes arraylen(N) and static; a[static n], with n an earlier
+   parameter, gives arraylen(n) (ACons). Without static the size has no
+   meaning (the adjustment discards it), so no precondition is derived. *)
+let convert_array_parameters_to_preconditions
+      (name: string)
+      (bytesize: typ -> CHNumerical.numerical_t option)
+      (fargs: funarg list): xpredicate_t list =
+  let arg (i: int) = ArgValue (ParFormal i, ArgNoOffset) in
+  let paramindex (pname: string): int option =
+    let rec find l i =
+      match l with
+      | [] -> None
+      | (n, _, _) :: tl -> if n = pname then Some i else find tl (i + 1) in
+    find fargs 1 in
+  let has_static attrs =
+    List.exists (fun a -> match a with Attr ("static", []) -> true | _ -> false)
+      attrs in
+  let arraylen attrs =
+    List.fold_left (fun acc a ->
+        match acc, a with
+        | None, Attr ("arraylen", [p]) -> Some p
+        | _ -> acc) None attrs in
+  let notrecognized (i: int) (msg: string) =
+    log_info
+      ("array parameter %d of %s: %s; only not-null derived [%s:%d]")
+      i name msg __FILE__ __LINE__ in
+  List.concat
+    (List.mapi (fun i0 (_, ty, _) ->
+         let i = i0 + 1 in
+         match ty with
+         | TPtr (tgt, attrs) when has_static attrs ->
+            let size =
+              match (arraylen attrs, bytesize tgt) with
+              | (Some (AInt n), Some elsize) when n > 0 ->
+                 [XBuffer
+                    (arg i, NumConstant ((CHNumerical.mkNumerical n)#mult elsize))]
+              | (Some (AInt _), Some _) -> []   (* [static 0]: no bytes *)
+              | (Some (ACons (pname, [])), Some elsize) ->
+                 (match paramindex pname with
+                  | Some j when j < i ->
+                     let len =
+                       if elsize#equal CHNumerical.numerical_one then
+                         arg j
+                       else
+                         ArithmeticExpr (Mult, arg j, NumConstant elsize) in
+                     [XBuffer (arg i, len)]
+                  | _ ->
+                     begin
+                       notrecognized i ("size " ^ pname ^ " is not an earlier parameter");
+                       []
+                     end)
+              | (Some p, Some _) ->
+                 begin
+                   notrecognized i ("size " ^ (attrparam_to_string p) ^ " not supported");
+                   []
+                 end
+              | (None, _) ->
+                 begin
+                   notrecognized i "static without arraylen";
+                   []
+                 end
+              | (_, None) ->
+                 begin
+                   notrecognized i "element size not constant";
+                   []
+                 end in
+            (XNotNull (arg i)) :: size
+         | _ -> []) fargs)
+
+
+let convert_parameter_attributes_to_sideeffects
+      (fargs: funarg list): xpredicate_t list =
+  List.concat
+    (List.mapi (fun i0 (_, _, attrs) ->
+         if List.exists (fun a ->
+                match a with Attr ("noescape", []) -> true | _ -> false) attrs then
+           [XCaptures (ArgValue (ParFormal (i0 + 1), ArgNoOffset), CapNone)]
+         else
+           []) fargs)
 
 
 let is_contract_marker_attribute (attr: attribute): bool =

@@ -110,6 +110,7 @@ let po_predicate_tag p =
   | POutputParameterUnaltered _ -> "outputparameter-unaltered"
   | POutputParameterScalar _ -> "outputparameter-scalar"
   | POutputParameterNoEscape _ -> "outputparameter-no-escape"
+  | PNoCapture _ -> "no-capture"
   | _ -> "misc"
 
 
@@ -280,6 +281,11 @@ object (self)
          we 2 e
        end
     | POutputParameterNoEscape (v, e) ->
+       begin
+         wv 1 v;
+         we 2 e
+       end
+    | PNoCapture (v, e, _) ->
        begin
          wv 1 v;
          we 2 e
@@ -748,6 +754,15 @@ let po_predicate_to_full_pretty p =
          STR ", ";
          exp_to_pretty e;
          STR ")"]
+  | PNoCapture (v, e, k) ->
+     LBLOCK [
+         STR "no-capture(";
+         STR v.vname;
+         STR ", ";
+         exp_to_pretty e;
+         STR ", ";
+         STR (CCHCaptureAnalysis.capture_sink_kind_to_string k);
+         STR ")"]
 
 
 
@@ -1004,6 +1019,15 @@ let po_predicate_to_pretty ?(full=false) (p:po_predicate_t) =
          STR v.vname;
          STR ", ";
          exp_to_pretty e;
+         STR ")"]
+  | PNoCapture (v, e, k) ->
+     LBLOCK [
+         STR "no-capture(";
+         STR v.vname;
+         STR ", ";
+         exp_to_pretty e;
+         STR ", ";
+         STR (CCHCaptureAnalysis.capture_sink_kind_to_string k);
          STR ")"]
 
 

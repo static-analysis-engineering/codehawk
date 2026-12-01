@@ -846,10 +846,13 @@ let rec check_validity
   | PStackAddressEscape (_,e) when has_embedded_null_dereference e ->
      make "embedded null dereference; null dereference is checked separately"
 
+  (* parameters have automatic storage duration with the lifetime of the
+     function body, like locals (C11 6.2.4p5, 6.9.1p9) *)
   | PStackAddressEscape (Some (Var (vname,vid),offset),_)
-       when env#is_local vid ->
+       when env#is_local vid || env#is_formal vid ->
      make
-       ("assignment to a local variable: "
+       ((if env#is_formal vid then "assignment to a parameter: "
+         else "assignment to a local variable: ")
         ^ vname
         ^ (match offset with
            | NoOffset -> ""

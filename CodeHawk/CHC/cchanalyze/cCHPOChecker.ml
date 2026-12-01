@@ -50,6 +50,7 @@ open CCHAnalysisTypes
 open CCHPOCheckBuffer
 open CCHPOCheckCast
 open CCHPOCheckControlledResource
+open CCHPOCheckDistinctRegion
 open CCHPOCheckFormatCast
 open CCHPOCheckCommonBase
 open CCHPOCheckCommonBaseType
@@ -68,6 +69,7 @@ open CCHPOCheckLowerBound
 open CCHPOCheckUpperBound
 open CCHPOCheckNoOverlap
 open CCHPOCheckNotNull
+open CCHPOCheckNoCapture
 open CCHPOCheckNotZero
 open CCHPOCheckNonNegative
 open CCHPOCheckWidthOverflow
@@ -199,6 +201,8 @@ object
        check_outputparameter_initialized poq v offset
     | POutputParameterUnaltered (v, offset) ->
        check_outputparameter_unaltered poq v offset
+    | PNoCapture (v, e, k) -> check_no_capture poq v e k
+    | PDistinctRegion (e, n) -> check_distinct_region poq e n
     | PErrnoWritten -> 
       check_errno_written poq (invIO#get_location_invariant context#project_on_cfg)
     | _ -> false

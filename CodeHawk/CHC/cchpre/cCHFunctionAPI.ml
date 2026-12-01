@@ -80,6 +80,10 @@ object (self)
   (* guarantee postconditions of this function *)
   val postcondition_guarantees = H.create 3
 
+  (* guarantee side effects of this function (inferred captures) *)
+  val sideeffect_guarantees = H.create 3
+  val frame_assumptions = H.create 3   (* (callee vid, xpredicate index) *)
+
   (* library calls made by this function: (header, function name) -> count *)
   val library_calls = H.create 3
 
@@ -234,10 +238,24 @@ object (self)
       let r = mk_postcondition_request ~ppos ~spos request in
       H.add postcondition_requests index r
 
+  method add_frame_assumption (callee: int) (pc: xpredicate_t) =
+    let index = id#index_xpredicate pc in
+    if H.mem frame_assumptions (callee, index) then () else
+      H.add frame_assumptions (callee, index) pc
+
+  method get_frame_assumptions =
+    List.sort Stdlib.compare
+      (H.fold (fun (callee, _) pc r -> (callee, pc) :: r) frame_assumptions [])
+
   method add_postcondition_guarantee (pc:xpredicate_t) =
     let index = id#index_xpredicate pc in
     if H.mem postcondition_guarantees index then () else
       H.add postcondition_guarantees index pc
+
+  method add_sideeffect_guarantee (se: xpredicate_t) =
+    let index = id#index_xpredicate se in
+    if H.mem sideeffect_guarantees index then () else
+      H.add sideeffect_guarantees index se
 
   method add_unevaluated (p:po_predicate_t) (xindex:int) =
     let index = pd#index_po_predicate p in
@@ -285,6 +303,9 @@ object (self)
   method get_postcondition_guarantees =
     H.fold (fun _ v r -> v::r) postcondition_guarantees []
 
+  method get_sideeffect_guarantees =
+    H.fold (fun _ v r -> v::r) sideeffect_guarantees []
+
   method private get_unevaluated =
     List.sort
       (fun (p,_) (q,_) -> Stdlib.compare p q)
@@ -302,6 +323,8 @@ object (self)
     let hhnode = xmlElement "global-assumption-requests" in
     let ppnode = xmlElement "postcondition-requests" in
     let ggnode = xmlElement "postcondition-guarantees" in
+    let sgnode = xmlElement "sideeffect-guarantees" in
+    let fanode = xmlElement "frame-assumptions" in
     let llnode = xmlElement "library-calls" in
     let mmnode = xmlElement "missing-summaries" in
     let unode = xmlElement "unevaluated" in
@@ -335,6 +358,14 @@ object (self)
                 p#write_xml pnode;
                 pnode
               end) self#get_postcondition_requests));
+      (fanode#appendChildren
+         (List.map (fun (callee, pc) ->
+              let fnode = xmlElement "fa" in
+              begin
+                fnode#setIntAttribute "callee" callee;
+                id#write_xml_xpredicate fnode pc;
+                fnode
+              end) self#get_frame_assumptions));
       (ggnode#appendChildren
          (List.map (fun g ->
               let gnode = xmlElement "gg" in
@@ -342,6 +373,13 @@ object (self)
                 id#write_xml_xpredicate gnode g;
                 gnode
               end) self#get_postcondition_guarantees));
+      (sgnode#appendChildren
+         (List.map (fun g ->
+              let gnode = xmlElement "sg" in
+              begin
+                id#write_xml_xpredicate gnode g;
+                gnode
+              end) self#get_sideeffect_guarantees));
       (llnode#appendChildren
          (List.map (fun ((header,fname),count) ->
               let lnode = xmlElement "lc" in
@@ -382,7 +420,8 @@ object (self)
             node#appendChildren [xxnode]
           end);
       node#appendChildren
-        [aanode; ccnode; hhnode; ppnode; ggnode; llnode; mmnode; unode]
+        [aanode; ccnode; hhnode; ppnode; ggnode; sgnode; fanode; llnode;
+         mmnode; unode]
     end
 
   method read_xml (node:xml_element_int) =
@@ -409,6 +448,15 @@ object (self)
           let g = id#read_xml_xpredicate gnode in
           self#add_postcondition_guarantee g)
                 (getcc "postcondition-guarantees" "gg");
+      (if hasc "sideeffect-guarantees" then
+         List.iter (fun gnode ->
+             self#add_sideeffect_guarantee (id#read_xml_xpredicate gnode))
+           (getcc "sideeffect-guarantees" "sg"));
+      (if hasc "frame-assumptions" then
+         List.iter (fun fnode ->
+             self#add_frame_assumption
+               (fnode#getIntAttribute "callee") (id#read_xml_xpredicate fnode))
+           (getcc "frame-assumptions" "fa"));
       List.iter (fun lcnode ->
           let header = lcnode#getAttribute "h" in
           let fname = lcnode#getAttribute "f" in

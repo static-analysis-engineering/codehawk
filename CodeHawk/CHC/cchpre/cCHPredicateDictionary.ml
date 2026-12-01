@@ -156,6 +156,20 @@ object (self)
          (tags, [cdecls#index_varinfo v; cd#index_exp e])
       | POutputParameterNoEscape (v, e) ->
          (tags, [cdecls#index_varinfo v; cd#index_exp e])
+      | PNoCapture (v, e, k) ->
+         let ktag = CCHCaptureAnalysis.capture_sink_kind_tag k in
+         let kargs =
+           match k with
+           | CCHCaptureAnalysis.CSStore lv -> [cd#index_lval lv]
+           | CCHCaptureAnalysis.CSReturn -> []
+           | CCHCaptureAnalysis.CSCallArgument (target, j) ->
+              [cd#index_exp target; j]
+           | CCHCaptureAnalysis.CSIntegerConversion t -> [cd#index_typ t]
+           | CCHCaptureAnalysis.CSAddressOfCopy vid -> [vid]
+           | CCHCaptureAnalysis.CSAsmOperand -> []
+           | CCHCaptureAnalysis.CSStoreResult (lv, target, j) ->
+              [cd#index_lval lv; cd#index_exp target; j] in
+         (tags @ [ktag], [cdecls#index_varinfo v; cd#index_exp e] @ kargs)
       | PErrnoWritten -> (tags, [])
     in
     po_predicate_table#add key
@@ -283,6 +297,22 @@ object (self)
     | "ops" -> POutputParameterScalar (cdecls#get_varinfo (a 0), cd#get_exp (a 1))
     | "opne" ->
        POutputParameterNoEscape (cdecls#get_varinfo (a 0), cd#get_exp (a 1))
+    | "ncap" ->
+       let k =
+         match t 1 with
+         | "st" -> CCHCaptureAnalysis.CSStore (cd#get_lval (a 2))
+         | "ret" -> CCHCaptureAnalysis.CSReturn
+         | "arg" -> CCHCaptureAnalysis.CSCallArgument (cd#get_exp (a 2), a 3)
+         | "cv" -> CCHCaptureAnalysis.CSIntegerConversion (cd#get_typ (a 2))
+         | "ao" -> CCHCaptureAnalysis.CSAddressOfCopy (a 2)
+         | "asm" -> CCHCaptureAnalysis.CSAsmOperand
+         | "sr" ->
+            CCHCaptureAnalysis.CSStoreResult
+              (cd#get_lval (a 2), cd#get_exp (a 3), a 4)
+         | s ->
+            raise_tag_error
+              name s ["st"; "ret"; "arg"; "cv"; "ao"; "asm"; "sr"] in
+       PNoCapture (cdecls#get_varinfo (a 0), cd#get_exp (a 1), k)
     | "ew" ->
       PErrnoWritten 
     | s -> raise_tag_error name s po_predicate_mcts#tags

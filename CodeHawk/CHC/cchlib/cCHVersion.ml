@@ -62,5 +62,5 @@ object (self)
 end
 
 let version = new version_info_t
-  ~version:"0.3.0_20261126"
-  ~date:"2026-11-26"
+  ~version:"0.3.0_20261130"
+  ~date:"2026-11-30"

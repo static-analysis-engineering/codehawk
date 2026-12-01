@@ -188,6 +188,16 @@ object (self)
          false
        end
     | _ ->
+       let invs_imply_safe () =
+          List.fold_left (fun acc inv ->
+              acc ||
+                match self#inv_implies_safe inv with
+                | Some (deps,msg) ->
+                   begin
+                     poq#record_safe_result deps msg ;
+                     true
+                   end
+                | _ -> false) false invs in
        match poq#get_buffer_offset_size 2 typ e with
        | Some (vname,xsize,xoffset, deps) ->
           let xconstraint = XOp (XLt, [xoffset; xsize]) in
@@ -208,18 +218,11 @@ object (self)
             begin
               poq#set_diagnostic_arg
                 2 ("remaining constraint: " ^ (x2s sconstraint));
-              false
+              (* the buffer size does not decide the constraint (e.g., a
+                 symbolic size from an api assumption); the invariants may *)
+              invs_imply_safe ()
             end
-       | _ ->
-          List.fold_left (fun acc inv ->
-              acc ||
-                match self#inv_implies_safe inv with
-                | Some (deps,msg) ->
-                   begin
-                     poq#record_safe_result deps msg ;
-                     true
-                   end
-                | _ -> false) false invs
+       | _ -> invs_imply_safe ()
 
   (* ----------------------- violation -------------------------------------- *)
   method check_violation = false

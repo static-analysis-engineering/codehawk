@@ -949,6 +949,14 @@ type po_predicate_t =
   | POutputParameterScalar of varinfo * exp
 (** exp is not an expression that involves pointer arithmetic on varinfo *)
 
+  | PNoCapture of varinfo * exp * CCHCaptureAnalysis.capture_sink_kind_t
+  (** the value of exp, at a capture sink of the given kind, does not carry
+      the provenance of (pointer) parameter varinfo. Created as a local
+      supporting proof obligation at every sink found by CCHCaptureAnalysis
+      for the parameter; a sink whose obligation is not safe widens the set
+      C of capture channels of the parameter (to \{ret\} for return sinks only,
+      to all otherwise). *)
+
 
 type violation_severity_t =
   | UndefinedBehavior
@@ -1270,6 +1278,12 @@ class type indirect_callsite_int =
     method get_location: location
     method get_spos: proof_obligation_int list
     method get_postassumes: annotated_xpredicate_t list
+
+    (** Side-effect guarantees of the callee distributed to the call site
+        (currently only the inferred captures(i, C) of an application
+        function, analyzer issue #79). They are side effects (trace
+        properties), not postconditions on the state after the call. *)
+    method get_sideassumes: annotated_xpredicate_t list
     method get_spo_lists: (int * proof_obligation_int list) list
 
     method write_xml: xml_element_int -> unit
@@ -1286,6 +1300,12 @@ class type direct_callsite_int =
     method get_location: location
     method get_spos: proof_obligation_int list
     method get_postassumes: annotated_xpredicate_t list
+
+    (** Side-effect guarantees of the callee distributed to the call site
+        (currently only the inferred captures(i, C) of an application
+        function, analyzer issue #79). They are side effects (trace
+        properties), not postconditions on the state after the call. *)
+    method get_sideassumes: annotated_xpredicate_t list
     method get_spo_lists: (int * proof_obligation_int list) list
 
     method write_xml: xml_element_int -> unit
@@ -1570,6 +1590,22 @@ object
   method add_postcondition_request:
            ?ppos:int list -> ?spos:int list -> int -> xpredicate_t -> unit
   method add_postcondition_guarantee: xpredicate_t -> unit
+
+  (** [add_sideeffect_guarantee pc] records a side effect of this function
+      that is established by its own proof obligations (currently only the
+      inferred captures(i, C) of a parameter of a function that is not
+      exported, analyzer issue #79). It is distributed to the call sites of
+      the function as a side-effect assumption (get_sideassumes), not as a
+      postcondition. *)
+  method add_sideeffect_guarantee: xpredicate_t -> unit
+
+  (** [add_frame_assumption callee pc] records that the invariants of the
+      function depend on the side effect [pc] of [callee] (vid), e.g., the
+      captures of a parameter that keep an address-taken local from
+      escaping. The proof obligations discharged by invariants carry no
+      dependency on it; the python front end (ConsolidatedStatus) treats it
+      as a dependency of every such proof obligation of the function. *)
+  method add_frame_assumption: int -> xpredicate_t -> unit
   method add_library_call: string -> string -> unit
   method add_missing_summary: string -> unit
   method add_unevaluated: po_predicate_t -> int -> unit
@@ -1588,6 +1624,8 @@ object
   method get_assumption_requests: global_assumption_int list
   method get_postcondition_requests: postcondition_request_int list
   method get_postcondition_guarantees: xpredicate_t list
+  method get_sideeffect_guarantees: xpredicate_t list
+  method get_frame_assumptions: (int * xpredicate_t) list
   method get_library_call_names: string list
   method get_library_calls: (string * string) list
   (** header name, function name *)

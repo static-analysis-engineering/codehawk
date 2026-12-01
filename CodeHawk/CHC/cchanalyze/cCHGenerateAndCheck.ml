@@ -61,6 +61,7 @@ open CCHOperationsProvider
 open CCHOrakel
 open CCHPOChecker
 open CCHPostCondition
+open CCHSideEffect
 
 module H = Hashtbl
 module TR = CHTraceResult
@@ -307,6 +308,7 @@ let process_function gspecs fname =
       begin
         check_proof_obligations env fnApi invio proofObligations;
         log_info "checked proof obligations [%s:%d]" __FILE__ __LINE__;
+        record_capture_guarantees fundec proofObligations;
         save_invs fname invio;
         save_vars fname varmgr;
         save_analysis_digests fname;

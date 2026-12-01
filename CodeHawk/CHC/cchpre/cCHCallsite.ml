@@ -57,6 +57,7 @@ class callsite_t
     (_pod:podictionary_int)
     ?(apispos:(int * proof_obligation_int list) list = [])
     ?(postassumes:annotated_xpredicate_t list = [])
+    ?(sideassumes:annotated_xpredicate_t list = [])
     (loc:location)
     (ctxt:program_context_int)
     (header:string)
@@ -79,6 +80,8 @@ object (self)
   method get_spos = H.fold (fun _ v r -> v@r) spos []
 
   method get_postassumes = postassumes
+
+  method get_sideassumes = sideassumes
 
   method get_spo_lists = H.fold (fun k v r -> (k,v)::r) spos []
 
@@ -107,6 +110,14 @@ object (self)
            ppnode#setAttribute
              "iipcs" (String.concat "," (List.map string_of_int iipcs));
            node#appendChildren [ppnode]
+         end);
+      (if (List.length sideassumes) > 0 then
+         let ssnode = xmlElement "side-assumes" in
+         let iipcs = List.map (fun (i,_) -> id#index_xpredicate i) sideassumes in
+         begin
+           ssnode#setAttribute
+             "iipcs" (String.concat "," (List.map string_of_int iipcs));
+           node#appendChildren [ssnode]
          end);
       node#appendChildren [aanode];
       cdecls#write_xml_location node loc;
@@ -164,8 +175,18 @@ let read_xml_callsite (node:xml_element_int) (pod:podictionary_int):callsite_t =
                (id#get_xpredicate i),NoAnnotation)) iipcs   (* TBD: add annotations *)
       else
         [] in
+    let sideassumes =
+      if hasc "side-assumes" then
+        let iipcs =
+          List.map
+            int_of_string
+            (nsplit ',' ((getc "side-assumes")#getAttribute "iipcs")) in
+        List.map (fun i ->
+            (simplify_xpredicate (id#get_xpredicate i), NoAnnotation)) iipcs
+      else
+        [] in
     let apispos = H.fold (fun k v a -> (k,v)::a) apispos [] in
-    new callsite_t pod ~apispos ~postassumes loc ctxt header args
+    new callsite_t pod ~apispos ~postassumes ~sideassumes loc ctxt header args
   with
   | Failure s ->
      raise (CCHFailure (LBLOCK [STR "Failure in read xml callsite: "; STR s]))
@@ -175,6 +196,7 @@ class direct_callsite_t
         (pod:podictionary_int)
         ?(apispos=[])
         ?(postassumes=[])
+        ?(sideassumes=[])
         (loc:location)
         (ctxt:program_context_int)
         (header:string)
@@ -182,7 +204,8 @@ class direct_callsite_t
         (args:exp list):direct_callsite_int =
 object
 
-  inherit callsite_t pod ~apispos ~postassumes loc ctxt header args as super
+  inherit callsite_t pod ~apispos ~postassumes ~sideassumes loc ctxt header args
+    as super
 
   method get_callee = callee
 
@@ -204,6 +227,7 @@ let read_xml_direct_callsite
       pod
       ~apispos:cs#get_spo_lists
       ~postassumes:cs#get_postassumes
+      ~sideassumes:cs#get_sideassumes
       cs#get_location
       cs#get_context
       cs#get_header
@@ -221,6 +245,7 @@ class indirect_callsite_t
         ?(apispos=[])
         ?(callees=[])
         ?(postassumes=[])
+        ?(sideassumes=[])
         (loc:location)
         (ctxt:program_context_int)
         (header:string)
@@ -230,7 +255,8 @@ object
 
   val mutable callees = callees
 
-  inherit callsite_t pod ~apispos ~postassumes loc ctxt header args as super
+  inherit callsite_t pod ~apispos ~postassumes ~sideassumes loc ctxt header args
+    as super
 
   method set_callees (l:varinfo list) = callees <- l
 
@@ -285,6 +311,7 @@ let read_xml_indirect_callsite
         ~apispos:cs#get_spo_lists
         ~callees
         ~postassumes:cs#get_postassumes
+        ~sideassumes:cs#get_sideassumes
         cs#get_location
         cs#get_context
         cs#get_header

@@ -469,6 +469,22 @@ type s_term_t =
       e.g., for the number of bytes read by strncpy from its source:
       min(n, nullterminator-pos(s2) + 1) (C11 7.24.2.4p2) *)
 
+(** Channels through which a value with the provenance of a pointer
+    argument may leave a function (captures(i, C)): C is a subset of
+    \{ret\} or all. *)
+type capture_channels_t =
+  | CapNone
+  (** the provenance does not leave the function (Clang [noescape]) *)
+
+  | CapReturn
+  (** the provenance may leave the function only through the return value *)
+
+  | CapAll
+  (** the provenance may leave the function through any channel (the
+      default for a function without a captures declaration; declared
+      explicitly when the capture is known, e.g., strtok) *)
+
+
 (** predicate used in representation of external conditions *)
 type xpredicate_t =
   | XAllocationBase of s_term_t
@@ -490,6 +506,15 @@ type xpredicate_t =
 
   | XConstTerm of s_term_t
   (** pointed to term is not modified *)
+
+  | XCaptures of s_term_t * capture_channels_t
+  (** [XCaptures (t, C)]: a value with the provenance of the pointer [t]
+      (an argument) may leave the function only through the channels in [C]:
+      stored in a location other than a non-address-taken scalar local,
+      returned, converted to an integer (or its representation accessed),
+      passed to a parameter with wider captures, or used as an asm operand.
+      A frame (side effect); the exact relation of the return value to the
+      argument is a separate postcondition. *)
 
   | XFormattedInput of s_term_t
   (** term corresponds to argument that provides the format string *)
@@ -726,6 +751,7 @@ class type function_contract_int =
     method add_error_postcondition: xpredicate_t -> unit
     method add_precondition: xpredicate_t -> unit
     method add_sideeffect: xpredicate_t -> unit
+    method remove_sideeffect: xpredicate_t -> unit
     method get_name: string
     method get_postcondition_ixs: int list           (* xpredicate indices *)
     method get_precondition_ixs: int list            (* xpredicate indices *)
@@ -802,6 +828,12 @@ class type file_contract_int =
     (** Returns true if the function is defined in this file and declared
         chkc_exported. *)
     method is_exported_function: string -> bool
+
+    (** Returns the captures (XCaptures) declared by attributes on a function
+        defined in this file. For an exported function they are guarantees,
+        checked by primary proof obligations at the capture sinks, and used by
+        the callers in this file. *)
+    method get_declared_captures: string -> xpredicate_t list
 
     (** Writes the exported functions of the file with their declared
         contract. *)

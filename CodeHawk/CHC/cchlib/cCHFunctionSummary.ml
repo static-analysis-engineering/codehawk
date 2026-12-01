@@ -317,6 +317,31 @@ let read_xml_function_summary (node:xml_element_int) : function_summary_t =
     if hasc "sideeffects" then
       read_xml_sideeffect_list (getc "sideeffects") params
     else [] in
+  (* well-formedness (analyzer issue #79): an argument related to the return
+     value by a postcondition may leave the function through the return
+     value; a conflicting captures(i, none) is weakened to captures(i, ret) *)
+  let sideeffects =
+    let conflicts =
+      captures_declaration_conflicts
+        (List.map fst (postconditions @ errorpostconditions))
+        (List.map fst sideeffects) in
+    List.map (fun (s, a) ->
+        if List.mem s conflicts then
+          match s with
+          | XCaptures (t, _) ->
+             begin
+               ch_error_log#add
+                 "summary well-formedness"
+                 (LBLOCK [
+                      STR fname; STR ": ";
+                      xpredicate_to_pretty s;
+                      STR " contradicts a postcondition on the return value;";
+                      STR " weakened to ret"]);
+               (XCaptures (t, CapReturn), a)
+             end
+          | _ -> (s, a)
+        else
+          (s, a)) sideeffects in
   { fs_fname = fname;
     fs_domainref = domainref;
     fs_params = params;

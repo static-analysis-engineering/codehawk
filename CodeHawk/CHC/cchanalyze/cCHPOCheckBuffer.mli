@@ -6,7 +6,7 @@
 
    Copyright (c) 2005-2019 Kestrel Technology LLC
    Copyright (c) 2020-2023 Henny B. Sipma
-   Copyright (c) 2024      Aarno Labs LLC
+   Copyright (c) 2024-2026 Aarno Labs LLC
 
    Permission is hereby granted, free of charge, to any person obtaining a copy
    of this software and associated documentation files (the "Software"), to deal
@@ -30,8 +30,20 @@
 (* cchlib *)
 open CCHBasicTypes
 
+(* cchpre *)
+open CCHPreTypes
+
 (* chanalyze *)
 open CCHAnalysisTypes
 
 
 val check_buffer: po_query_int -> exp -> exp -> bool
+
+
+(** [size_is_lower_bound deps] returns true if the buffer size with
+    dependencies [deps] (as returned by [xpr_buffer_offset_size] or
+    [get_buffer_offset_size]) is obtained from an api assumption, e.g.,
+    [buffer(a, 16)] for a parameter declared [int a\[static 4\]]. Such a size
+    is a lower bound on the size of the region: it can support a safety
+    argument, but not a violation. *)
+val size_is_lower_bound: dependencies_t -> bool

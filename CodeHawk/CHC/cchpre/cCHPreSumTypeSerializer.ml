@@ -243,12 +243,13 @@ object
     | POutputParameterArgument _ -> "opa"
     | POutputParameterScalar _ -> "ops"
     | POutputParameterNoEscape _ -> "opne"
+    | PNoCapture _ -> "ncap"
     | PErrnoWritten -> "ew"
 
   method! tags = [
       "ab"; "b"; "c"; "cb"; "cbt"; "cf"; "cob"; "cr"; "cssl"; "cssu"; "csul";
       "csuu"; "ctt"; "cus"; "cuu"; "dr"; "ds"; "ew"; "fc"; "ft"; "ga"; "ha"; "ilb";
-      "i"; "io"; "ir"; "is"; "iu"; "iub"; "li"; "lb"; "nm"; "nn"; "nneg"; "no";
+      "i"; "io"; "ir"; "is"; "iu"; "iub"; "li"; "lb"; "ncap"; "nm"; "nn"; "nneg"; "no";
       "nt"; "null"; "opa"; "opi"; "opne"; "ops"; "opu";
       "pc"; "plb"; "pm"; "prm";  "prmx"; "pub"; "pubd"; "pv";
       "rb"; "sae"; "tao"; "ub"; "uio"; "uiu"; "up"; "va"; "vc"; "vm"; "w";

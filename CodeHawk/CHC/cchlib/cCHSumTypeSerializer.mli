@@ -41,6 +41,11 @@ val binop_mfts: binop mfts_int
 
 val storage_mfts: storage mfts_int
 
+(** captures channels: [CapNone] "none", [CapReturn] "ret", [CapAll]
+    "all"; the strings are also used in the xml representation of
+    summaries and contracts *)
+val capture_channels_mfts: capture_channels_t mfts_int
+
 val exp_mcts: exp mfts_int
 val typ_mcts: typ mfts_int
 val attrparam_mcts: attrparam mfts_int
