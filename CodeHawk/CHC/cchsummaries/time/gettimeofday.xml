@@ -25,19 +25,19 @@
 	  </apply>
 	</math>
       </post>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
-	    <initializes/>
+	    <initialized/>
 	    <apply>
 	      <addressed-value/>
 	      <ci>tp</ci>
 	    </apply>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>

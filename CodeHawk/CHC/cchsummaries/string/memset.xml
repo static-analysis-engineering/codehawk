@@ -30,21 +30,21 @@
 	  </apply>
 	</math>
       </post>
+      <post>
+	<math>
+	  <apply>
+	    <initialized-range/>
+	    <ci>s</ci>
+	    <ci>len</ci>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
 	    <preserves-all-memory/>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <initializes-range/>
-	    <ci>s</ci>
-	    <ci>len</ci>
 	  </apply>
 	</math>
       </sideeffect>

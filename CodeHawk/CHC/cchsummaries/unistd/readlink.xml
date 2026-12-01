@@ -62,6 +62,15 @@
 	  </apply>
 	</math>
       </error-post>
+      <post>
+	<math>
+	  <apply>
+	    <initialized-range/>
+	    <ci>buf</ci>
+	    <return/>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
     <sideeffects>
       <sideeffect>
@@ -69,15 +78,6 @@
 	  <apply>
 	    <const/>
 	    <ci>path</ci>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <initializes-range/>
-	    <ci>buf</ci>
-	    <return/>
 	  </apply>
 	</math>
       </sideeffect>

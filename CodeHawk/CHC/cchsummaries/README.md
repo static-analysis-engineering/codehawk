@@ -19,12 +19,16 @@ Library function summaries specify:
   and error-postconditions (the value returned to indicate an error-condition).
   Postconditions are converted into guarantees on the return value from the function
   at all call sites of the function;
-- **side effects**: predicates on the function parameters that describe a frame
-  condition. By default the analyzer assumes that values reachable by pointer
-  arguments may be changed arbitrarily by the function, or that any memory pointed
-  to may be freed. A frame condition generally restricts the modifications that may
-  be performed by the function. These conditions are converted into guarantees that
-  hold after the function returns, at every call site.
+- **side effects** (C11 5.1.2.3p2): *memory effects*, which state which objects
+  the function may modify or free (a library summary lists all of them: every
+  caller-visible location not listed has the same value, and every block not
+  listed is still valid, when the function returns), and *observable effects*
+  (pointer capture, policy transitions, external state). Facts about the state
+  after the call (e.g., that an out-parameter is initialized) are
+  postconditions, not side effects; a postcondition on an out-parameter holds
+  only in the success outcome when the function has error-postconditions.
+  Each predicate is allowed only in the sections of its category
+  (CHC/cchlib/cCHXPredicateCategory.mli).
 
 ### Organization
 
@@ -174,13 +178,14 @@ Non-terminals:
 - **frees** *t*: (sideeffect) the function frees the memory pointed at by *t*
 - **global-address** *t*: (postcondition) the term points at a global address
   (as, for example, returned by <code>getenv</code> in stdlib)
-- **initializes** *t*: (sideeffect or postcondition) the function initializes
-  a field or array
-  element of the object pointed at by *t*. A field is specified by the
-  attribute *field* with a name, an array index is specified by the attribute
-  *index* with a nonnegative number (Note: syntax to be changed)
-- **initialized** *t*: (postcondition) the location pointed at by the return
-  value is initialized
+- **initialized** *t*: (pre- or postcondition) the location denoted by *t* is
+  initialized, e.g., `initialized(addressed-value(buf))` for the object
+  pointed at by the out-parameter `buf`; a field is denoted by a `field`
+  element in the `addressed-value` (stat: `st_mode`). The tag `initializes`
+  is read as `initialized` (with optional attributes *field* and *index*).
+- **initialized-range** *t* *n*: (pre- or postcondition) the first *n* bytes
+  pointed at by *t* are initialized (memcpy, memset); `initializes-range` is
+  read as `initialized-range`
 - **invalidates** *t*: (sideeffect) the function invalidates the resource pointed
   at by *t* (examples: dirent/closedir, unistd/close, netdb/freeaddrinfo)
 - **not-null** *t*: (pre- or postcondition) term *t* is not NULL 

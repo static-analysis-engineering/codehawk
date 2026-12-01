@@ -25,19 +25,20 @@
 	</math>
       </pre>
     </preconditions>
-    <postconditions/>
-    <sideeffects>
-      <sideeffect>
+    <postconditions>
+      <post>
 	<math>
 	  <apply>
-	    <initializes/>
+	    <initialized/>
 	    <apply>
 	      <addressed-value/>
 	      <ci>mutex</ci>
 	    </apply>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>

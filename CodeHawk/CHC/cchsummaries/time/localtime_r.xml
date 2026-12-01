@@ -51,16 +51,19 @@
 	  </apply>
 	</math>
       </post>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
-	    <initializes/>
-	    <ci>result</ci>
+	    <initialized/>
+	    <apply>
+	      <addressed-value/>
+	      <ci>result</ci>
+	    </apply>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>

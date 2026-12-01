@@ -36,9 +36,7 @@
 	  </apply>
 	</math>
       </post>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
 	    <allocation-base/>
@@ -48,7 +46,9 @@
 	    </apply>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
