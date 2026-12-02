@@ -846,6 +846,27 @@ class type global_contract_int =
   object
     method is_nofree: bool
     method read_xml: xml_element_int -> unit
+
+    (** {2 Indirect-call memory assumptions}
+
+        [is_indirect_pam_field f] is true if the global contract declares,
+        with the global assumption
+        [<ga name="indirect-call-preserves-all-memory" field="f"/>], that
+        calls through a function pointer stored in a struct field named [f]
+        do not deallocate memory. This is a user-supplied assumption; it is
+        not checked. *)
+    method is_indirect_pam_field: string -> bool
+    method get_indirect_pam_fields: string list
+
+    (** {2 Inferred memory effects}
+
+        Application functions that were inferred, by a fixpoint over the
+        call graph of the whole program in the python front end
+        (chc.app.MemoryEffects), to never deallocate memory. They are read
+        from the file memory_effects.xml in the contract directory:
+        [<function name="f" preserves-all-memory="yes"/>]. *)
+    method read_xml_memory_effects: xml_element_int -> unit
+    method is_inferred_pam: string -> bool
   end
 
 

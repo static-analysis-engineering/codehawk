@@ -1116,8 +1116,24 @@ class global_contract_t:global_contract_int =
 object
 
   val mutable nofree = false
+  val mutable indirect_pam_fields: string list = []
+  val inferred_pam = H.create 17
 
   method is_nofree = nofree
+
+  method is_indirect_pam_field (f: string) = List.mem f indirect_pam_fields
+
+  method get_indirect_pam_fields = indirect_pam_fields
+
+  method is_inferred_pam (fname: string) = H.mem inferred_pam fname
+
+  (* memory-effects node: <function name="f" preserves-all-memory="yes"/> *)
+  method read_xml_memory_effects (node: xml_element_int) =
+    List.iter (fun n ->
+        if n#hasNamedAttribute "preserves-all-memory"
+           && n#getAttribute "preserves-all-memory" = "yes" then
+          H.replace inferred_pam (n#getAttribute "name") true)
+      (node#getTaggedChildren "function")
 
   method read_xml (node:xml_element_int) =   (* global-assumptions node *)
     List.iter (fun n ->
@@ -1126,6 +1142,15 @@ object
            begin
              nofree <- true;
              chlog#add "global assumption" (STR "no free")
+           end
+        | "indirect-call-preserves-all-memory" ->
+           let f = n#getAttribute "field" in
+           begin
+             indirect_pam_fields <- f :: indirect_pam_fields;
+             chlog#add
+               "global assumption"
+               (LBLOCK [STR "indirect calls via field "; STR f;
+                        STR " preserve all memory"])
            end
         | s ->
            begin

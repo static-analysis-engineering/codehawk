@@ -876,7 +876,25 @@ let get_xml_file_contract_name () =
   (get_contractfile_basename ()) ^ "_c.xml"
 
 
+let read_memory_effects () =
+  if system_settings#has_contractpath then
+    let mefile =
+      Filename.concat system_settings#get_contractpath "memory_effects.xml" in
+    if Sys.file_exists mefile then
+      try
+        let medoc = readXmlDocument mefile in
+        let meroot = medoc#getRoot in
+        if meroot#hasOneTaggedChild "memory-effects" then
+          global_contract#read_xml_memory_effects
+            (meroot#getTaggedChild "memory-effects")
+      with
+      | XmlDocumentError (line, col, p)
+        | XmlParseError (line, col, p) ->
+         raise (CCHFailure (xml_error mefile line col p))
+
+
 let read_global_contract () =
+  let _ = read_memory_effects () in
   if system_settings#has_contractpath then
     let filename = get_global_contract_filename () in
     if Sys.file_exists filename then

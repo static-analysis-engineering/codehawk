@@ -828,6 +828,10 @@ class type po_query_int =
     (** same as [get_sideeffects var] with the symbol component of [var].*)
     method get_sym_sideeffects: symbol_t -> annotated_xpredicate_t list
 
+    (** True if the current function was inferred (whole-program call-graph
+        fixpoint in the front end) to never deallocate memory. *)
+    method function_preserves_all_memory: bool
+
     (** [get_function_return_callee xpr] returns the varinfo representing the
         callee associated with return value variable expression [xpr].
 

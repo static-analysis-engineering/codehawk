@@ -190,14 +190,34 @@ object (self)
            List.map (fun x -> (x, ExternalCondition callee.vname)) l
          else
            let callcontext = env#get_callsym_context s in
+           let has_pam l =
+             List.exists (fun (p, _) -> p = XPreservesAllMemory) l in
            if proof_scaffolding#has_direct_callsite fname callcontext then
              let directcallsite =
                proof_scaffolding#get_direct_callsite fname callcontext in
-             directcallsite#get_postassumes @ directcallsite#get_sideassumes
+             let pa =
+               directcallsite#get_postassumes
+               @ directcallsite#get_sideassumes in
+             (* application callee inferred (whole-program call-graph
+                fixpoint) to never deallocate memory *)
+             if global_contract#is_inferred_pam callee.vname
+                && not (has_pam pa) then
+               (XPreservesAllMemory,
+                ExternalCondition ("inferred-no-free:" ^ callee.vname)) :: pa
+             else
+               pa
            else if proof_scaffolding#has_indirect_callsite fname callcontext then
              let indirectcallsite =
                proof_scaffolding#get_indirect_callsite fname callcontext in
-             indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
+             let pa =
+               indirectcallsite#get_postassumes
+               @ indirectcallsite#get_sideassumes in
+             let callexp = indirectcallsite#get_callexp in
+             match self#indirect_call_pam_field callexp with
+             | Some f when not (has_pam pa) ->
+                (XPreservesAllMemory,
+                 ExternalCondition ("assumed-indirect-no-free:" ^ f)) :: pa
+             | _ -> pa
            else
              []
     else
@@ -207,6 +227,35 @@ object (self)
                 STR "Variable ";
                 s#toPretty;
                 STR " is not a function side effect value"]))
+
+  (* Returns the field name if the call expression is a call through a
+     function pointer stored in a struct field for which the global contract
+     declares that calls preserve all memory. The field is the last field
+     of the offset (alloc in s->ops.alloc and in s->alloc[i]), as in the
+     inference of the python front end (chc.app.MemoryEffects). *)
+  method private indirect_call_pam_field (callexp: exp): string option =
+    let rec strip e = match e with CastE (_, e) -> strip e | _ -> e in
+    let rec last_field (offset: offset) (acc: string option) =
+      match offset with
+      | NoOffset -> acc
+      | Field ((f, _), o) -> last_field o (Some f)
+      | Index (_, o) -> last_field o acc in
+    let field_of e =
+      match strip e with
+      | Lval (_, offset) ->
+         (match last_field offset None with
+          | Some f when global_contract#is_indirect_pam_field f -> Some f
+          | _ -> None)
+      | _ -> None in
+    (* CIL represents (s->fp)(...) as ( *(s->fp))(...) *)
+    match strip callexp with
+    | Lval (Mem e, NoOffset) -> field_of e
+    | e -> field_of e
+
+  (* The current function was inferred to never deallocate memory (all its
+     direct callees and all indirect calls preserve all memory). *)
+  method function_preserves_all_memory: bool =
+    global_contract#is_inferred_pam fname
 
   method get_tainted_value_origin (v: variable_t): string * varinfo * xpredicate_t =
     if self#env#is_tainted_value v then
