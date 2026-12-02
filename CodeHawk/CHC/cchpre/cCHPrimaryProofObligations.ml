@@ -1877,6 +1877,14 @@ and create_po_assignment
     | Some a -> ignore (assigndictionary#index_assignment a)
     | _ -> () in
 
+  (* struct field invariant declared in the global contract for the
+     assigned field (guarantee side of the assume-guarantee scheme; the
+     assume side is CCHPOCheckStructInvariant) *)
+  let field_invariant =
+    if is_field_assignment then
+      let (f, ckey) = get_field_offset (snd lval) in
+      global_contract#get_field_invariant (fenv#get_comp ckey).cname f
+    else [] in
   let add_global_proof_obligations () =
     match TR.tmap fenv#get_type_unrolled (type_of_exp env e) with
     | Ok (TPtr (tgtTyp,_)) ->
@@ -1884,6 +1892,10 @@ and create_po_assignment
 	add (PLowerBound (tgtTyp, e)) context;
 	add (PUpperBound (tgtTyp, e)) context;
 	add (PValidMem e) context;
+        (if List.mem "not-null" field_invariant then
+           add (PNotNull e) context);
+        (if List.mem "in-scope" field_invariant then
+           add (PInScope e) context);
 	(match tgtTyp with
 	| TInt (IChar, _)
 	| TInt (ISChar, _)

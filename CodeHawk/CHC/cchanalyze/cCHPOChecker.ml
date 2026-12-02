@@ -132,7 +132,7 @@ class po_checker_t
         (fApi:function_api_int)
         (invIO:invariant_io_int)
         (p:proof_obligation_int):po_checker_int =
-object
+object (self)
 
   val fdecls = env#get_fdecls
   val context = p#get_context
@@ -145,6 +145,11 @@ object
 
   method get_result:bool =
     let poq = mk_poq env fApi invIO p in
+    let result = self#get_checker_result poq in
+    result
+    || CCHPOCheckStructInvariant.check_struct_invariant poq p#get_predicate
+
+  method private get_checker_result (poq: po_query_int): bool =
     match p#get_predicate with
     | PAllocationBase e -> check_allocation_base poq e
     | PBuffer (e1,e2) -> check_buffer poq e1 e2

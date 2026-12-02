@@ -906,6 +906,10 @@ let read_global_contract () =
           if node#hasOneTaggedChild "global-assumptions" then
             let gasnode = node#getTaggedChild "global-assumptions" in
             global_contract#read_xml gasnode in
+        let _ =
+          if node#hasOneTaggedChild "struct-invariants" then
+            global_contract#read_xml_struct_invariants
+              (node#getTaggedChild "struct-invariants") in
         if node#hasOneTaggedChild "library-function-summaries" then
           let libnode = node#getTaggedChild "library-function-summaries" in
           List.iter (fun n ->

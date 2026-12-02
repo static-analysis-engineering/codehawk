@@ -867,6 +867,33 @@ class type global_contract_int =
         [<function name="f" preserves-all-memory="yes"/>]. *)
     method read_xml_memory_effects: xml_element_int -> unit
     method is_inferred_pam: string -> bool
+
+    (** {2 Struct field invariants}
+
+        Per-field invariants declared in the global contract (element
+        [struct-invariants]): properties of every value stored in the field,
+        out of [not-null], [valid-mem], [in-scope], [lower-bound],
+        [upper-bound], [null-terminated]:
+
+        {[
+        <struct-invariants>
+          <struct name="S">
+            <field name="f" properties="not-null,valid-mem"/>
+          </struct>
+        </struct-invariants>
+        ]}
+
+        They give rise to proof obligations at the assignments to the field,
+        and are assumed where the field is read; see
+        CCHPOCheckStructInvariant for the scheme and its limits. *)
+    method read_xml_struct_invariants: xml_element_int -> unit
+
+    (** [get_field_invariant cname fname] returns the declared properties of
+        field [fname] in the struct with CIL name [cname]. An anonymous
+        struct that is typedef-ed to [T] (CIL name [__anonstruct_T_n]) is
+        matched by [T]. Returns the empty list if none are declared. *)
+    method get_field_invariant: string -> string -> string list
+    method has_struct_invariants: bool
   end
 
 

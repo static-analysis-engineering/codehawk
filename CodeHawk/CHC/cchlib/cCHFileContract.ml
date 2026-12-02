@@ -1118,6 +1118,8 @@ object
   val mutable nofree = false
   val mutable indirect_pam_fields: string list = []
   val inferred_pam = H.create 17
+  (* (struct name, field name) -> properties *)
+  val field_invariants: (string * string, string list) H.t = H.create 17
 
   method is_nofree = nofree
 
@@ -1134,6 +1136,76 @@ object
            && n#getAttribute "preserves-all-memory" = "yes" then
           H.replace inferred_pam (n#getAttribute "name") true)
       (node#getTaggedChildren "function")
+
+  (* struct-invariants node:
+     <struct name="S">
+       <field name="f" properties="not-null,valid-mem"/>
+     </struct> *)
+  method read_xml_struct_invariants (node: xml_element_int) =
+    let known = [
+        "not-null"; "valid-mem"; "in-scope"; "lower-bound"; "upper-bound";
+        "null-terminated"] in
+    List.iter (fun snode ->
+        let sname = snode#getAttribute "name" in
+        List.iter (fun fnode ->
+            let fname = fnode#getAttribute "name" in
+            let props =
+              List.filter (fun s -> s <> "")
+                (List.map String.trim
+                   (String.split_on_char
+                      ',' (fnode#getAttribute "properties"))) in
+            let _ =
+              List.iter (fun p ->
+                  if not (List.mem p known) then
+                    let msg =
+                      LBLOCK [
+                          STR "Struct invariant property ";
+                          STR p;
+                          STR " of ";
+                          STR sname;
+                          STR ".";
+                          STR fname;
+                          STR " not recognized"] in
+                    begin
+                      ch_error_log#add "global contract" msg;
+                      raise (CCHFailure msg)
+                    end) props in
+            begin
+              H.replace field_invariants (sname, fname) props;
+              chlog#add
+                "struct invariant"
+                (LBLOCK [STR sname; STR "."; STR fname; STR ": ";
+                         STR (String.concat "," props)])
+            end) (snode#getTaggedChildren "field"))
+      (node#getTaggedChildren "struct")
+
+  method has_struct_invariants = H.length field_invariants > 0
+
+  method get_field_invariant (cname: string) (fname: string) =
+    (* CIL names an anonymous struct that is typedef-ed to T as
+       __anonstruct_T_<n>; accept either form. *)
+    let declared_name =
+      let prefix = "__anonstruct_" in
+      let lp = String.length prefix in
+      if String.length cname > lp && String.sub cname 0 lp = prefix then
+        let rest = String.sub cname lp (String.length cname - lp) in
+        match String.rindex_opt rest '_' with
+        | Some i
+             when i + 1 < String.length rest
+                  && String.for_all (fun c -> c >= '0' && c <= '9')
+                       (String.sub rest (i + 1) (String.length rest - i - 1)) ->
+           Some (String.sub rest 0 i)
+        | _ -> None
+      else None in
+    match H.find_opt field_invariants (cname, fname) with
+    | Some p -> p
+    | None ->
+       match declared_name with
+       | Some n ->
+          (match H.find_opt field_invariants (n, fname) with
+           | Some p -> p
+           | None -> [])
+       | None -> []
 
   method read_xml (node:xml_element_int) =   (* global-assumptions node *)
     List.iter (fun n ->

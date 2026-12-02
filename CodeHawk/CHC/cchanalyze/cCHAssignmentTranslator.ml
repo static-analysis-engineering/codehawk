@@ -246,8 +246,17 @@ object (self)
       TR.tfold
         ~ok:(function
           | TPtr _ ->
-	    if is_field_lval_exp rhs then
-	      let (fname,ckey) = get_field_lval_exp rhs in
+            (* look through pointer casts (e.g., the implicit cast in
+               DState* s = strm->state, where state is void* ) *)
+            let fenv = CCHFileEnvironment.file_environment in
+            let rec strip_ptr_casts e =
+              match e with
+              | CastE (t, e') when is_pointer_type (fenv#get_type_unrolled t) ->
+                 strip_ptr_casts e'
+              | _ -> e in
+            let frhs = strip_ptr_casts rhs in
+	    if is_field_lval_exp frhs then
+	      let (fname,ckey) = get_field_lval_exp frhs in
 	      ["field"; fname; string_of_int ckey]
 	    else
 	      begin
