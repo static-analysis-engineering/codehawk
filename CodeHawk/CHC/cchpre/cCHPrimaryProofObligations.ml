@@ -1896,10 +1896,18 @@ and create_po_assignment
            add (PNotNull e) context);
         (if List.mem "in-scope" field_invariant then
            add (PInScope e) context);
+        (* Null-termination of char pointers stored in fields is never
+           assumed when the field is read, and fields of type char* are
+           frequently byte-buffer cursors (e.g., bz_stream.next_in), so
+           require it only for global variables and for fields declared
+           null-terminated in the global contract. *)
 	(match tgtTyp with
 	| TInt (IChar, _)
 	| TInt (ISChar, _)
-	| TInt (IUChar, _) -> add (PNullTerminated e) context
+	| TInt (IUChar, _)
+             when (not is_field_assignment)
+                  || List.mem "null-terminated" field_invariant ->
+           add (PNullTerminated e) context
 	| _ -> ())
       end
     | Ok _ -> ()
