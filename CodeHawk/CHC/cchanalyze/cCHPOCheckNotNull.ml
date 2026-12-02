@@ -226,11 +226,20 @@ object (self)
          List.filter (fun s ->
              (memregmgr#get_memory_region
                 s#getSeqNumber)#is_uninterpreted) symlist in
+       (* A CBaseVar region whose NULL companion exists was introduced as the
+          non-null alternative of a branch (formal parameters, call return
+          values); the pointer-set domain itself relies on this when it
+          refines on (p == NULL). Hence, if no NULL symbol remains in the set,
+          the pointer is not null. *)
+       let region_not_null (s: symbol_t) =
+         let r = memregmgr#get_memory_region s#getSeqNumber in
+         r#is_not_null
+         || (match r#get_memory_base with
+             | CBaseVar _ -> memregmgr#has_null_companion s#getSeqNumber
+             | _ -> false) in
        match uninterpreted with
        | [] ->
-          if List.for_all (fun s ->
-                 (memregmgr#get_memory_region
-                    s#getSeqNumber)#is_not_null) symlist then
+          if List.for_all region_not_null symlist then
             let deps = DLocal [invindex] in
             let msg =
               "all pointed to regions are not null: "

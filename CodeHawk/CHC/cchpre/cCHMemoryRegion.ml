@@ -167,6 +167,11 @@ object (self)
   method mk_null (i: int) =
     self#mk_memory_region (CNull i)
 
+  method has_null_companion (i: int) =
+    H.fold (fun _ (r: memory_region_int) acc ->
+        acc || (match r#get_memory_base with CNull j -> j = i | _ -> false))
+      table false
+
   method mk_string_region (s:string) =
     self#mk_memory_region (CStringLiteral s)
 

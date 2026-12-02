@@ -149,6 +149,12 @@ class type memory_region_manager_int =
 
     method mk_base_region: memory_base_t -> memory_region_int
     method mk_null: int -> memory_region_int     (* index of companion region *)
+
+    (** [has_null_companion i] is true if a NULL region was created as the
+        companion of region [i] (i.e., the value pointing to region [i] was
+        modeled as a branch between region [i] and its NULL companion, so
+        region [i] itself represents the non-null alternative). *)
+    method has_null_companion: int -> bool
     method mk_string_region: string -> memory_region_int
 
     (** [mk_stack_region] returns a stack memory region with the address given
