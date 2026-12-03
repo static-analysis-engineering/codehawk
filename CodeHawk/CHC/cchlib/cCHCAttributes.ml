@@ -72,8 +72,10 @@ let convert_attribute_to_function_conditions
        
      (pre, [], side)
 
+  (* GCC const (renamed aconst by CIL) and pure: the function modifies
+     nothing, a memory effect (issue #78); not a postcondition. *)
   | Attr ("aconst", []) ->
-     ([], [XFunctional], [XFunctional])
+     ([], [], [XFunctional])
 
   | Attr (("format" | "chkc_format"), attrparams) ->
      let pre =
@@ -154,7 +156,7 @@ let convert_attribute_to_function_conditions
      (pre, [], [])
 
   | Attr ("pure", []) ->
-     ([], [], [XPreservesAllMemory; XPreservesNullTermination])
+     ([], [], [XFunctional])
 
   | Attr ("returns_nonnull", []) ->
      ([], [XNotNull ReturnValue], [])
