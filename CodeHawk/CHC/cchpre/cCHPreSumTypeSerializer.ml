@@ -221,6 +221,7 @@ object
     | PCommonBase _ -> "cb"
     | PCommonBaseType _ -> "cbt"
     | PFormatString _ -> "ft"
+    | PNoWriteConversion _ -> "nwc"
     | PVarArgs _ -> "va"
     | PNoOverlap _ -> "no"
     | PValueConstraint _ -> "vc"
@@ -250,7 +251,7 @@ object
       "ab"; "b"; "c"; "cb"; "cbt"; "cf"; "cob"; "cr"; "cssl"; "cssu"; "csul";
       "csuu"; "ctt"; "cus"; "cuu"; "dr"; "ds"; "ew"; "fc"; "ft"; "ga"; "ha"; "ilb";
       "i"; "io"; "ir"; "is"; "iu"; "iub"; "li"; "lb"; "ncap"; "nm"; "nn"; "nneg"; "no";
-      "nt"; "null"; "opa"; "opi"; "opne"; "ops"; "opu";
+      "nt"; "nwc"; "null"; "opa"; "opi"; "opne"; "ops"; "opu";
       "pc"; "plb"; "pm"; "prm";  "prmx"; "pub"; "pubd"; "pv";
       "rb"; "sae"; "tao"; "ub"; "uio"; "uiu"; "up"; "va"; "vc"; "vm"; "w";
       "z"]

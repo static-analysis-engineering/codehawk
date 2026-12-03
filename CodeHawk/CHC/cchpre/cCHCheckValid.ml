@@ -2386,6 +2386,33 @@ let rec check_validity
               ^ " initialized bytes")
       | _ -> ())
 
+  (* The raw literal is parsed (not via mk_constantstring, which hex-encodes
+     literals with control characters such as newline). A %n conversion is
+     a violation: every execution that reaches the call writes through the
+     argument. An unparsable literal is left open. *)
+  | PNoWriteConversion (Const (CStr s))
+    | PNoWriteConversion (CastE (_, Const (CStr s))) ->
+     (match
+        (try Some (CHFormatStringParser.parse_formatstring s false) with
+         | CHCommon.CHFailure _ -> None)
+      with
+      | None ->
+         set_diagnostic "output format string literal could not be parsed"
+      | Some spec ->
+         let nwrites =
+           List.length
+             (List.filter (fun a ->
+                  match a#get_conversion with
+                  | CHFormatStringParser.OutputArgument -> true
+                  | _ -> false) spec#get_arguments) in
+         if nwrites = 0 then
+           make "string literal without %n conversion"
+         else
+           make_violation
+             ("string literal with "
+              ^ (string_of_int nwrites)
+              ^ " %n conversion(s): writes through an argument"))
+
   | PFormatString (Const (CStr s))
     | PFormatString (CastE (_, Const (CStr s))) ->
      let (s, ishex, len) = mk_constantstring s in

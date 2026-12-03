@@ -1719,12 +1719,12 @@ args
          | [index] ->
             let ((argc,fmtargs),pf) = get_formatargs_po env args index false in
             let pv = PVarArgs (a, argc, fmtargs) in
-            (addx i (p @ [pv; PFormatString a])) @
+            (addx i (p @ [pv; PFormatString a; PNoWriteConversion a])) @
               (List.concat (List.map (fun (i,pl) -> addx [i] pl) pf))
          | _ ->
             let pf = PFormatString a in
             let pv = PVarArgs (a, -1, []) in
-            (addx i [pv; pf])
+            (addx i [pv; pf; PNoWriteConversion a])
        end
     | XRelationalExpr (op,s1,s2) ->
       let (p1,a1,i1) = geta s1 in

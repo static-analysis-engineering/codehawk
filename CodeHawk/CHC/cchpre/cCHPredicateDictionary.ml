@@ -130,7 +130,8 @@ object (self)
           [cd#index_typ t; cd#index_exp e1; cd#index_exp e2])
       | PCommonBase (e1,e2)
         | PCommonBaseType (e1, e2) -> (tags,[cd#index_exp e1; cd#index_exp e2])
-      | PFormatString e -> (tags, [cd#index_exp e])
+      | PFormatString e
+        | PNoWriteConversion e -> (tags, [cd#index_exp e])
       | PVarArgs (e,n,el) ->
          (tags, n::(cd#index_exp e)::(List.map cd#index_exp el))
       | PNoOverlap (e1, e2) -> (tags, [cd#index_exp e1; cd#index_exp e2])
@@ -269,6 +270,7 @@ object (self)
     | "cb" -> PCommonBase (cd#get_exp (a 0), cd#get_exp (a 1))
     | "cbt" -> PCommonBaseType (cd#get_exp (a 0), cd#get_exp (a 1))
     | "ft" -> PFormatString (cd#get_exp (a 0))
+    | "nwc" -> PNoWriteConversion (cd#get_exp (a 0))
     | "va" ->
        let (n,el) = (List.hd args,List.map cd#get_exp (List.tl args)) in
        PVarArgs (List.hd el, n, List.tl el)

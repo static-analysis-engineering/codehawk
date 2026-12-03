@@ -877,6 +877,13 @@ type po_predicate_t =
 
   | PFormatString of exp
   (** exp must point to a string literal *)
+
+  | PNoWriteConversion of exp
+  (** the output format string exp contains no conversion that writes
+      through an argument ([%n], C11 7.21.6.1p8); a precondition of the
+      printf family that replaces a memory effect on the variadic arguments
+      in the library summaries (CERT FIO47-C). *)
+
   | PVarArgs of exp * int * exp list
   (** format string exp conforms with argument expressions *)
 
