@@ -1573,6 +1573,17 @@ args
   try
     match pre with
 
+    (* XConditional (guard, p): no proof obligation if the guard is false for
+       the arguments of the call (syntactically, e.g., a null pointer
+       constant for a not-null guard); otherwise, true or unknown, the proof
+       obligations of p (stronger than required if unknown). *)
+    | XConditional (guard, p) ->
+       begin
+         match CCHExternalPredicate.eval_xguard guard args with
+         | Some false -> []
+         | _ -> get_precondition_po_predicates env p args context loc
+       end
+
     | XNotNull s -> let (p, a, i) = geta s in addx i (p @ [PNotNull a])
 
     | XNull s -> let (p, a, i) = geta s in addx i (p @ [PNull a])
@@ -1618,7 +1629,19 @@ args
       @ (addx i2 p2)
       @ (addx i1 [PPtrUpperBound (destType, PlusPI,destArg, len)])
 
-    | XBuffer (dest, ByteSize len)
+    (* A byte-size length is a number of bytes, independent of the declared
+       type of the argument (e.g., recvfrom: address_len bytes of a
+       struct sockaddr_in6 passed as struct sockaddr * ). PPtrUpperBound counts
+       its length in units of its type (C11 6.5.6p8), so the type is char.
+       Converting to elements of the target type instead (len / sizeof(T))
+       would be wrong for lengths that are not a multiple of sizeof(T). *)
+    | XBuffer (dest, ByteSize len) ->
+       let (p1, destArg, i1) = geta dest in
+       let (p2, len, i2) = geta len in
+       (addx i1 p1)
+       @ (addx i2 p2)
+       @ (addx i1 [PPtrUpperBound (TInt (IChar, []), PlusPI, destArg, len)])
+
     | XBuffer (dest, len) ->
        let (p1,destArg,i1) = geta dest in
        let (p2,len,i2) = geta len in
@@ -1650,18 +1673,37 @@ args
        let (p,destArg,i) = geta dest in
        addx i (p @ [PInitialized ((Mem destArg, NoOffset))])
 
+    (* index-size length: a number of elements of the target type T. The
+       length of PInitializedRange is a number of bytes, so it is
+       len * sizeof(T) (exact; sizeof(T) as an expression if not constant). *)
     | XInitializedRange (dest, IndexSize len) ->
        let (p1,destArg,i1) = geta dest in
        let (p2,len,i2) = geta len in
        let destType = get_tgttyp destArg in
+       let bytelen =
+         match size_of_type env destType with
+         | XConst (IntConst n) when n#equal numerical_one -> len
+         | XConst (IntConst n) ->
+            BinOp
+              (Mult, len, Const (make_constant ~ik:IUInt n), TInt (IUInt, []))
+         | _ -> BinOp (Mult, len, SizeOf destType, TInt (IULong, [])) in
        (addx i1 p1)
        @ (addx i2 p2)
        @ (addx i1
             [PPtrUpperBound (destType, PlusPI, destArg, len);
-	     PInitializedRange (destArg, len)])
+	     PInitializedRange (destArg, bytelen)])
 
-    | XInitializedRange (dest, ByteSize len)
-      | XInitializedRange (dest, len) ->
+    (* byte-size length: PPtrUpperBound with type char (see XBuffer above). *)
+    | XInitializedRange (dest, ByteSize len) ->
+       let (p1, destArg, i1) = geta dest in
+       let (p2, len, i2) = geta len in
+       (addx i1 p1)
+       @ (addx i2 p2)
+       @ (addx i1
+            [PPtrUpperBound (TInt (IChar, []), PlusPI, destArg, len);
+             PInitializedRange (destArg, len)])
+
+    | XInitializedRange (dest, len) ->
        let (p1, destArg, i1) = geta dest in
        let (p2, len, i2) = geta len in
        let destType = get_tgttyp destArg in
