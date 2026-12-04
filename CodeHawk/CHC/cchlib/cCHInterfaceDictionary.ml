@@ -230,7 +230,9 @@ object (self)
       | XPolicyValue (t,pname,None) -> (tags @ [pname], [term t])
       | XPolicyValue (t,pname,Some tname) -> (tags @ [pname; tname], [term t])
       | XPolicyTransition (t,pname,ptrans) ->
-         (tags @ [pname; ptrans], [term t]) in
+         (tags @ [pname; ptrans], [term t])
+      | XConditional (g, p) ->
+         (tags, [self#index_xpredicate g; self#index_xpredicate p]) in
     xpredicate_table#add key
 
   method get_xpredicate (index:int) =
@@ -248,6 +250,8 @@ object (self)
     | "c" -> XConstTerm (term 0)
     | "cap" -> XCaptures (term 0, capture_channels_mfts#fs (t 1))
     | "cf" -> XConfined (term 0)
+    | "cond" ->
+       XConditional (self#get_xpredicate (a 0), self#get_xpredicate (a 1))
     | "cr" -> XControlledResource (t 1, term 0)
     | "ew" -> XWritesErrno
     | "esv" -> XExternalStateValue (term 0, term 1)

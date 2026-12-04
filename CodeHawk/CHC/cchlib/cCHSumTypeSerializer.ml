@@ -470,9 +470,11 @@ object
     | XPolicyPre _ -> "pop"
     | XPolicyValue _ -> "pov"
     | XPolicyTransition _ -> "pox"
+    | XConditional _ -> "cond"
 
   method! tags = [
-      "ab"; "b"; "bw"; "c"; "cap"; "cf"; "cr"; "esv"; "ew"; "f"; "fi"; "fn"; "fr"; "ga";
+      "ab"; "b"; "bw"; "c"; "cap"; "cf"; "cond"; "cr"; "esv"; "ew"; "f"; "fi";
+      "fn"; "fr"; "ga";
       "ha"; "i"; "ies"; "ifs"; "ir"; "iv"; "nm"; "nn"; "no"; "nz"; "nng";
       "nt"; "null"; "ofs"; "pop"; "pov"; "pox";  "pr"; "prm";
       "prmx"; "prn"; "prv"; "pv"; "rb"; "rep"; "sa"; "tt"; "up";

@@ -63,6 +63,22 @@ val simplify_sterm: s_term_t -> s_term_t
     (memcpy), [return >= s] and [region(return) == region(s)] (strchr). *)
 val xpredicate_relates_return_to_arg: int -> xpredicate_t -> bool
 
+(** [eval_xguard guard args] evaluates the guard of an [XConditional] for the
+    arguments [args] of a call, from the syntax of the argument only:
+    [Some true] if it holds, [Some false] if it does not, [None] if unknown
+    (e.g., a pointer variable). Guards are [XNotNull] and [XNull] of an
+    argument; a null pointer constant (C11 6.3.2.3p3) is null; the address
+    of a named object or function, an array, and a string literal are not
+    null. *)
+val eval_xguard: xpredicate_t -> CCHBasicTypes.exp list -> bool option
+
+(** [resolve_xconditionals args preds] replaces each [XConditional (g, p)]
+    in the postconditions [preds] of a call with arguments [args] by [p] if
+    the guard [g] holds syntactically (see [eval_xguard]), and removes it
+    otherwise (a postcondition that may not hold is not used). *)
+val resolve_xconditionals:
+  CCHBasicTypes.exp list -> xpredicate_t list -> xpredicate_t list
+
 (** [captures_declaration_conflicts posts sides] returns the side effects
     [XCaptures (arg i, CapNone)] in [sides] that contradict a postcondition
     in [posts] that relates the return value to argument [i] (see

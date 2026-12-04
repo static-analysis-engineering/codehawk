@@ -46,7 +46,7 @@ type contract_section_t =
 
 
 (* No wildcard: a new constructor must be classified explicitly. *)
-let xpredicate_category (p: xpredicate_t): xpredicate_category_t =
+let rec xpredicate_category (p: xpredicate_t): xpredicate_category_t =
   match p with
   (* one-state predicates *)
   | XAllocationBase _      (* pre: freeable; post: returned allocation *)
@@ -104,6 +104,9 @@ let xpredicate_category (p: xpredicate_t): xpredicate_category_t =
   | XPolicyTransition _ -> XCatObservableEffect
 
   | XWritesErrno -> XCatExempt
+
+  (* the category of the predicate that holds under the guard *)
+  | XConditional (_, p) -> xpredicate_category p
 
 
 let is_side_effect (p: xpredicate_t): bool =
