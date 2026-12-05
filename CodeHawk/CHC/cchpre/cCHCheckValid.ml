@@ -476,6 +476,53 @@ let is_stack_address e =
   | Some _ -> true | _ -> false
 
 
+(* The offset of an address &v<offset> or StartOf v<offset>, used to compare
+   two addresses of the same variable v (see get_stack_address). *)
+let rec get_address_offset e =
+  match e with
+  | AddrOf (Var _, off) | StartOf (Var _, off) -> Some off
+  | CastE (_, ee) -> get_address_offset ee
+  | _ -> None
+
+
+type address_offset_relation_t =
+  | SameAddressOffset      (* syntactically the same offset *)
+  | DisjointAddressOffsets (* distinct members of a struct, or distinct
+                              constant indices: non-overlapping objects *)
+  | UnknownAddressOffsets  (* overlap depends on sizes or values *)
+
+
+(* Relation between two offsets into the same variable. Members of a struct
+   occupy disjoint storage (C11 6.7.2.1p15), as do distinct elements of an
+   array (C11 6.2.5p20); members of a union overlap (C11 6.7.2.1p16). An
+   offset that is a proper prefix of the other designates an object that
+   contains the other one: whether the accessed bytes overlap depends on the
+   access size, so this is left undecided. *)
+let rec address_offset_relation (o1: offset) (o2: offset) =
+  let rec const_index e =
+    match e with
+    | Const (CInt (i64, _, _)) -> Some i64
+    | CastE (_, ee) -> const_index ee
+    | _ -> None in
+  match (o1, o2) with
+  | (NoOffset, NoOffset) -> SameAddressOffset
+  | (Field ((f1, ckey1), oo1), Field ((f2, ckey2), oo2)) ->
+     if f1 = f2 && ckey1 = ckey2 then
+       address_offset_relation oo1 oo2
+     else if ckey1 = ckey2 && (fenv#get_comp ckey1).cstruct then
+       DisjointAddressOffsets
+     else
+       UnknownAddressOffsets
+  | (Index (i1, oo1), Index (i2, oo2)) ->
+     (match (const_index i1, const_index i2) with
+      | (Some k1, Some k2) when Int64.equal k1 k2 ->
+         address_offset_relation oo1 oo2
+      | (Some _, Some _) -> DisjointAddressOffsets
+      | _ when (exp_compare i1 i2) = 0 -> address_offset_relation oo1 oo2
+      | _ -> UnknownAddressOffsets)
+  | _ -> UnknownAddressOffsets
+
+
 let rec get_string_literal e =
   match e with
   | Const (CStr s) -> Some s
@@ -2482,10 +2529,25 @@ let rec check_validity
   | PNoOverlap (e1, e2) when (is_stack_address e1) && (is_stack_address e2) ->
      (match (get_stack_address e1, get_stack_address e2) with
       | (Some (vname1, vid1), Some (_, vid2)) when vid1 = vid2 ->
-         make_violation ("addresses are of the same stack variable: " ^ vname1)
+         (match (get_address_offset e1, get_address_offset e2) with
+          | (Some o1, Some o2) ->
+             (match address_offset_relation o1 o2 with
+              | SameAddressOffset ->
+                 make_violation
+                   ("addresses are the same location in variable: " ^ vname1)
+              | DisjointAddressOffsets ->
+                 make
+                   ("addresses of disjoint parts of variable "
+                    ^ vname1
+                    ^ ": "
+                    ^ (p2s (exp_to_pretty e1))
+                    ^ " and "
+                    ^ (p2s (exp_to_pretty e2)))
+              | UnknownAddressOffsets -> ())
+          | _ -> ())
       | (Some (vname1, _), Some (vname2, _)) ->
          make
-           ("addresses of two distinct stack variables: "
+           ("addresses of two distinct variables: "
             ^ vname1
             ^ " and "
             ^ vname2)
