@@ -715,11 +715,13 @@ class type po_query_int =
 
     (** [get_buffer_offset_size argindex typ exp] attempts to obtain a
         conservative value of the remaining number of bytes in a buffer in
-        the argument in PO indicated with [argindex] with type [typ] or from
-        [exp], that is, a lower bound on the buffer size and an upper bound on
-        the offset. If successful it returns the name of the declared vinfo,
-        the remaining size of the buffer, the offset in the buffer, and the
-        dependencies on which these values are based.*)
+        the argument in PO indicated with [argindex] or from [exp], that is,
+        a lower bound on the buffer size and an upper bound on the offset. If
+        successful it returns the name of the declared vinfo, the remaining
+        size of the buffer, the offset in the buffer, and the dependencies on
+        which these values are based. For a named array the size and offset
+        are computed from the declared element type of the array; [typ] (the
+        type of the proof obligation) is not used.*)
     method get_buffer_offset_size:
              int
              -> typ
