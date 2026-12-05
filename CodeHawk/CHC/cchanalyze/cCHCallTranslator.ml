@@ -161,6 +161,9 @@ let get_postconditions
        end
 
 
+(* Side effects of a call: the summary's side effects (memory effects), or the
+   call site's side-effect assumptions. Call-site post-assumptions are
+   postconditions and are not read here (see get_postconditions). *)
 let get_all_sideeffects
       (caller:string)
       (callee:string option)
@@ -174,11 +177,11 @@ let get_all_sideeffects
           if proof_scaffolding#has_direct_callsite caller context then
             let directcallsite =
               proof_scaffolding#get_direct_callsite caller context in
-            directcallsite#get_postassumes @ directcallsite#get_sideassumes
+            directcallsite#get_sideassumes
           else if proof_scaffolding#has_indirect_callsite caller context then
             let indirectcallsite =
               proof_scaffolding#get_indirect_callsite caller context in
-            indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
+            indirectcallsite#get_sideassumes
           else
             begin
               ch_error_log#add
@@ -192,7 +195,7 @@ let get_all_sideeffects
      if proof_scaffolding#has_indirect_callsite caller context then
        let indirectcallsite =
          proof_scaffolding#get_indirect_callsite caller context in
-       indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
+       indirectcallsite#get_sideassumes
      else
        begin
          ch_error_log#add
@@ -400,9 +403,9 @@ let has_function_address_arg (env: c_environment_int) (args: exp list): bool =
 
 (* Names of the global variables whose value is protected across a call to
    [callee] by a contract: globals declared const in the global-variable
-   contracts, and globals that the callee preserves according to its side
-   effects or postconditions (XPreservesValue; a postcondition protects only if
-   it holds on both the normal and the error path). *)
+   contracts, and globals that the callee preserves according to its
+   postconditions (XPreservesValue, a postcondition; it protects
+   only if it holds on both the normal and the error path). *)
 let protected_globals
       (caller: string)
       (callee: string option)
@@ -421,15 +424,27 @@ let protected_globals
     | None -> []
     | Some _ ->
        let (post, errpost) = get_postconditions caller callee context in
-       let sepreserved = preserved (get_sideeffects caller callee context) in
-       let postpreserved =
-         match errpost with
-         | [] -> preserved post
-         | _ ->
-            let errpreserved = preserved errpost in
-            List.filter (fun n -> List.mem n errpreserved) (preserved post) in
-       sepreserved @ postpreserved in
+       match errpost with
+       | [] -> preserved post
+       | _ ->
+          let errpreserved = preserved errpost in
+          List.filter (fun n -> List.mem n errpreserved) (preserved post) in
   const_globals @ callee_preserved
+
+
+(* The callee modifies nothing (XFunctional, a memory effect),
+   according to its side effects only. Attribute-derived side effects of
+   declarations (GCC const/pure) are not used until the dependency can be
+   recorded (#78 step 4). *)
+let declared_functional
+      (env: c_environment_int)
+      (callee: string option)
+      (context: program_context_int): bool =
+  match callee with
+  | Some _ ->
+     List.exists (fun (p, _) -> p = XFunctional)
+       (get_sideeffects env#get_functionname callee context)
+  | None -> false
 
 
 (* Global variables are accessible to every function, so a call
@@ -438,7 +453,8 @@ let protected_globals
    command (as a list of zero or one commands) for the variables representing
    the unprotected globals. A library function with a summary is trusted to
    have only the side effects listed in its summary (library code cannot name
-   the program's globals), unless it receives a callback. *)
+   the program's globals), unless it receives a callback. A callee declared
+   functional (modifies nothing) by its side effects modifies no global. *)
 let global_abstracts
       (env: c_environment_int)
       (callee: string option)
@@ -449,7 +465,8 @@ let global_abstracts
     | Some fname ->
        (match get_function_summary fname with Some _ -> true | None -> false)
     | None -> false in
-  if summarized_library_call && not (has_function_address_arg env args) then
+  if (summarized_library_call && not (has_function_address_arg env args))
+     || declared_functional env callee context then
     []
   else
     let protected = protected_globals env#get_functionname callee context in
@@ -476,8 +493,8 @@ let global_abstracts
    (c_environment#get_call_frame_variables); globals are handled by
    global_abstracts. Not abstracted for a library function with a summary
    (trusted to have only the listed side effects) unless it receives a
-   callback, nor for a callee declared functional (no observable side
-   effects) by its side effects or postconditions. To be applied before the
+   callback, nor for a callee declared functional (modifies nothing) by its
+   side effects. To be applied before the
    recorded side effects of the call, so that these are not overwritten.
    Remaining gap: a summarized library function that writes through pointers
    stored in an argument (inflate: strm->next_out) cannot express this. *)
@@ -491,16 +508,8 @@ let frame_abstracts
     | Some fname ->
        (match get_function_summary fname with Some _ -> true | None -> false)
     | None -> false in
-  let declared_functional =
-    match callee with
-    | Some _ ->
-       let caller = env#get_functionname in
-       let (post, errpost) = get_postconditions caller callee context in
-       List.exists (fun (p, _) -> p = XFunctional)
-         ((get_sideeffects caller callee context) @ post @ errpost)
-    | None -> false in
   if (summarized_library_call && not (has_function_address_arg env args))
-     || declared_functional then
+     || declared_functional env callee context then
     []
   else
     match env#get_call_frame_variables with
@@ -1772,10 +1781,49 @@ object (self)
             [make_c_cmd (ASSIGN_SYM (rvar, SYM sym))] in
        Ok (callop :: (self#havoc_errno_write @ rcode))
 
+  (* The value of a length argument that is an integer constant expression:
+     integer constants, sizeof (type or expression; via
+     CCHCheckValid.get_num_value), casts, and +, -, *. A value is accepted
+     only if it is representable in the type of every cast and operation, so
+     that it is the value of the expression in C (no conversion or
+     wrap-around, C11 6.3.1.3); otherwise None (no initialized-range fact).
+     Analyzer issue #88(c). *)
+  method private constant_length_value (e: exp): numerical_t option =
+    let fits (n: numerical_t) (t: typ) =
+      match fenv#get_type_unrolled t with
+      | TInt (ik, _) -> CCHTypesUtil.int_fits_kind n ik
+      | _ -> false in
+    let rec eval (x: exp): numerical_t option =
+      match x with
+      | Const (CInt (i64, ik, _)) ->
+         Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
+      | CastE (t, y) ->
+         (match eval y with Some n when fits n t -> Some n | _ -> None)
+      | SizeOf _ | SizeOfE _ -> CCHCheckValid.get_num_value env#get_fdecls x
+      | BinOp ((PlusA | MinusA | Mult) as op, x1, x2, t) ->
+         (match (eval x1, eval x2) with
+          | (Some n1, Some n2) ->
+             let r =
+               match op with
+               | PlusA -> n1#add n2
+               | MinusA -> n1#sub n2
+               | _ -> n1#mult n2 in
+             if fits r t then Some r else None
+          | _ -> None)
+      | _ -> None in
+    eval e
+
   method private get_postconditions
                    (fname:string) (args:exp list) (_fnargs:xpr_t list) =
     let (pcs, epcs) =
       get_postconditions env#get_functionname (Some fname) context in
+    (* conditional postconditions apply only if their guard holds for the
+       arguments of this call *)
+    let pcs =
+      List.filter_map (fun (pc, a) ->
+          match CCHExternalPredicate.resolve_xconditionals args [pc] with
+          | [p] -> Some (p, a)
+          | _ -> None) pcs in
     let _ =
       log_diagnostics_result
         ~tag:"sym:get_postconditions"
@@ -1846,13 +1894,7 @@ object (self)
                 match len with
                 | ArgValue (ParFormal n, ArgNoOffset) ->
                    let arg = List.nth args (n-1) in
-                   begin
-                     match arg with
-                     | Const (CInt (i64, ik, _))
-                       | CastE (_, Const (CInt (i64, ik, _))) ->
-                        Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
-                     | _ -> None
-                   end
+                   self#constant_length_value arg
                 | NumConstant n -> Some n
                 | _ -> None in
               begin
@@ -1917,6 +1959,9 @@ object (self)
            (fc#get_postconditions, fc#get_error_postconditions)
          else
            ([], []) in
+    (* conditional postconditions apply only if their guard holds for the
+       arguments of this call *)
+    let pcs = CCHExternalPredicate.resolve_xconditionals args pcs in
     let outparams =
       List.filter_map (fun pc ->
           match pc with
