@@ -2432,7 +2432,13 @@ object (self)
                      STR "library function ";
                      STR fname])) in
        let memassign = make_c_cmd (ASSIGN_SYM (rvar, SYM memsym)) in
-       Some (if hasnull then with_null_branch memassign else [memassign])
+       (* the region symbol alone means not null (see the not-null checker,
+          regions_implies_safe): without a not-null postcondition the null
+          branch is kept *)
+       Some (if hasnull || not notnull then
+               with_null_branch memassign
+             else
+               [memassign])
     | _ ->
        match argreturn with
        | Some arg ->
