@@ -3,21 +3,52 @@
   <function-summary name="accept">
     <parameters>
       <par name="address" nr="2"/>
-      <par name="address_len" nr="3">
-	<pre>
-	  <deref-read-null/>
-	</pre>
-      </par>
+      <par name="address_len" nr="3"/>
     </parameters>
     <preconditions>
+      <!-- POSIX accept: address may be a null pointer; address_len is
+           "either a null pointer, if address is a null pointer, or a pointer
+           to a socklen_t object which on input specifies the length of the
+           supplied sockaddr structure". Both conditions apply only if address
+           is not null. The length of address is *address_len (it was
+           address_len, the pointer itself). -->
       <pre>
 	<math>
 	  <apply>
-	    <deref-write-null/>
-	    <ci>address</ci>
+	    <implies/>
 	    <apply>
-	      <byte-size/>
+	      <not-null/>
+	      <ci>address</ci>
+	    </apply>
+	    <apply>
+	      <deref-write-null/>
+	      <ci>address</ci>
+	      <apply>
+		<byte-size/>
+		<apply>
+		  <addressed-value/>
+		  <ci>address_len</ci>
+		</apply>
+	      </apply>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <implies/>
+	    <apply>
+	      <not-null/>
+	      <ci>address</ci>
+	    </apply>
+	    <apply>
+	      <deref-read/>
 	      <ci>address_len</ci>
+	      <apply>
+		<index-size/>
+		<cn>1</cn>
+	      </apply>
 	    </apply>
 	  </apply>
 	</math>
@@ -51,6 +82,27 @@
 	  </apply>
 	</math>
       </error-post>
+      <!-- on output *address_len is the length of the stored address, if
+           address is not null (POSIX; Linux writes *addrlen only for a
+           non-null address) -->
+      <post>
+	<math>
+	  <apply>
+	    <implies/>
+	    <apply>
+	      <not-null/>
+	      <ci>address</ci>
+	    </apply>
+	    <apply>
+	      <initialized/>
+	      <apply>
+		<addressed-value/>
+		<ci>address_len</ci>
+	      </apply>
+	    </apply>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
     <sideeffects>
       <sideeffect>
