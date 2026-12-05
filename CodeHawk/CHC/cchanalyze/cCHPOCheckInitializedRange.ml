@@ -174,10 +174,10 @@ object (self)
               (List.map (fun (inv, offset) ->
                    "(" ^ (p2s inv#toPretty) ^ ", " ^ (p2s (offset_to_pretty offset)))
                  vinfovalues))] in
-    match vinfovalues with
-    | [] ->
-       self#get_initialization_length_from_memory_variable vinfo
-    | _ ->
+    (* vinfovalues may hold only element or field values (address-taken
+       array or struct); the initialization length is then looked up on the
+       memory variable of the whole object. *)
+    let fromvalues =
        List.fold_left (fun acc (inv, offset) ->
            match acc with
            | Some _ -> acc
@@ -195,7 +195,103 @@ object (self)
                          Some (deps, irname,irlen)
                       | _ -> None
                     end
-                 | _ -> None) None vinfovalues
+                 | _ -> None) None vinfovalues in
+    match fromvalues with
+    | Some _ -> fromvalues
+    | None -> self#get_initialization_length_from_memory_variable vinfo
+
+  (* An initialized range requires every byte to have been written, including
+     padding bytes: padding takes unspecified values when a member is stored
+     (C11 6.2.6.1p6), and may be a "wobbly" (indeterminate) representation
+     (WG14 DR 451).
+     A value stored in an element initializes all of its bytes only if its
+     type has no padding bytes: integer, enum and pointer types, and floating
+     types other than long double (x87 extended precision: 10 of 12/16 bytes).
+     Struct, union and array element types are excluded. *)
+  method private store_writes_all_bytes (ty: typ) =
+    match CCHFileEnvironment.file_environment#get_type_unrolled ty with
+    | TInt _ | TEnum _ | TPtr _ -> true
+    | TFloat ((FFloat | FDouble | FComplexFloat | FComplexDouble), _) -> true
+    | _ -> false
+
+  (* A type without padding bytes: a type whose stores write all bytes, an
+     array of such a type, or a struct without bit-fields whose fields have
+     no padding and whose field sizes add up to the size of the struct
+     (fields do not overlap, so then there are no padding bytes). Unions are
+     excluded: a store to a member leaves the bytes that do not belong to
+     that member unspecified (C11 6.2.6.1p7). *)
+  method private has_no_padding (ty: typ) =
+    let fenv = CCHFileEnvironment.file_environment in
+    let constsize t =
+      match size_of_type poq#fenv t with
+      | XConst (IntConst n) -> Some n
+      | _ -> None in
+    self#store_writes_all_bytes ty
+    || (match fenv#get_type_unrolled ty with
+        | TArray (elemty, _, _) -> self#has_no_padding elemty
+        | TComp (ckey, _) ->
+           let cinfo = fenv#get_comp ckey in
+           cinfo.cstruct
+           && List.for_all (fun f ->
+                  f.fbitfield = None && self#has_no_padding f.ftype)
+                cinfo.cfields
+           && (let sizes = List.map (fun f -> constsize f.ftype) cinfo.cfields in
+               match constsize ty with
+               | Some total when List.for_all Option.is_some sizes ->
+                  let sum =
+                    List.fold_left (fun acc s ->
+                        match s with
+                        | Some n -> acc#add n
+                        | None -> acc) numerical_zero sizes in
+                  sum#equal total
+               | _ -> false)
+        | _ -> false)
+
+  (* An initialization of the whole object (memset, memcpy, read, ...) covers
+     its padding bytes, but a later store to a member or element makes the
+     padding bytes unspecified again (C11 6.2.6.1p6).
+     A store to a part of the object is recorded as an initialized-set fact
+     (assignedAt) on the memory variable of that part; other writes (through
+     an unknown pointer, type-inconsistent, by a library call) abstract the
+     object and remove the initialization fact itself. The order of the
+     initialization and the stores is not known here, so the whole-object
+     initialization is used only if the type has no padding bytes, or no part
+     of the object has an initialized-set fact other than an initialized
+     range (the byte values that memset gives the parts are not stores).
+     Offset [0] of a struct variable is the struct itself. *)
+  method private whole_initialization_stands (vinfo: varinfo) =
+    let is_struct =
+      match CCHFileEnvironment.file_environment#get_type_unrolled vinfo.vtype with
+      | TComp _ -> true
+      | _ -> false in
+    let is_part (offset: offset) =
+      match offset with
+      | NoOffset -> false
+      | Index (Const (CInt (i64, _, _)), NoOffset) when is_struct ->
+         not (Int64.equal i64 Int64.zero)
+      | _ -> true in
+    let is_store (inv: invariant_int) =
+      match inv#get_fact with
+      | NonRelationalFact (_, FInitializedSet syms) ->
+         List.exists (fun sym -> not (is_initialized_range sym)) syms
+      | _ -> false in
+    self#has_no_padding vinfo.vtype
+    || (let stores =
+          List.filter (fun (inv, offset) -> is_part offset && is_store inv)
+            (poq#get_vinfo_offset_values vinfo) in
+        match stores with
+        | [] -> true
+        | _ ->
+           begin
+             poq#set_diagnostic
+               ("stores to parts of " ^ vinfo.vname ^ ": "
+                ^ (String.concat
+                     ", "
+                     (List.map (fun (inv, offset) ->
+                          (p2s (offset_to_pretty offset))
+                          ^ " (" ^ (p2s inv#toPretty) ^ ")") stores)));
+             false
+           end)
 
   method private get_element_initializations (vinfo: varinfo) =
     let vinfovalues = poq#get_vinfo_offset_values vinfo in
@@ -269,21 +365,49 @@ object (self)
          let (vinfo,offset) = poq#env#get_local_variable stackvar in
          begin
            match (vinfo.vtype, offset) with
-           | (TArray (_,Some (Const (CInt (len64,_,_))),_),NoOffset) ->
+           | (TArray (elemty, Some (Const (CInt (len64,_,_))),_),NoOffset) ->
               let arraylen = mkNumericalFromInt64 len64 in
+              (* The initialization length irlen is a number of bytes
+                 (memset, memcpy, read, ...); it is compared with the size of
+                 the array in bytes. Without a constant element size there is
+                 no proof from irlen. *)
+              let elemsize =
+                match size_of_type poq#fenv elemty with
+                | XConst (IntConst n) -> Some n
+                | _ -> None in
+              let covers (nelems: numerical_t) (irlen: numerical_t) =
+                match elemsize with
+                | Some n -> irlen#geq (nelems#mult n)
+                | None -> false in
               begin
                 match self#get_initialization_length vinfo with
-                | Some (deps, irname, irlen) when irlen#geq arraylen ->
+                | Some (deps, irname, irlen)
+                     when covers arraylen irlen
+                          && self#whole_initialization_stands vinfo ->
                    let deps = join_dependencies deps1 deps in
                    let msg =
                      Printf.sprintf
                        "initialized by %s with %s bytes" irname irlen#toString in
                    Some (deps, msg)
                 | Some (deps, irname, irlen)
-                     when irlen#geq (arraylen#sub numerical_one) ->
+                     when covers (arraylen#sub numerical_one) irlen ->
                    let (edeps, elementinits) =
                      self#get_element_initializations vinfo in
-                   if List.exists (fun (n, _x) ->
+                   if not (self#store_writes_all_bytes elemty) then
+                     let argmsg =
+                       Printf.sprintf
+                         ("stack array with length %s; initialization by %s "
+                          ^^ "with length: %s; element type %s may have "
+                          ^^ "padding bytes not written by an element store")
+                         arraylen#toString
+                         irname
+                         irlen#toString
+                         (p2s (typ_to_pretty elemty)) in
+                     begin
+                       poq#set_diagnostic_arg 1 argmsg;
+                       None
+                     end
+                   else if List.exists (fun (n, _x) ->
                           n#equal (arraylen#sub numerical_one)) elementinits then
                      let (n, x) =
                        List.find (fun (n, _x) ->
@@ -324,6 +448,17 @@ object (self)
                      poq#set_diagnostic_arg 1 argmsg;
                      None
                    end
+                | _ when not (self#store_writes_all_bytes elemty) ->
+                   let argmsg =
+                     Printf.sprintf
+                       ("stack array with length %s; element type %s may have "
+                        ^^ "padding bytes not written by element stores")
+                       arraylen#toString
+                       (p2s (typ_to_pretty elemty)) in
+                   begin
+                     poq#set_diagnostic_arg 1 argmsg;
+                     None
+                   end
                 | _ ->
                    let (deps,elementinits) =
                      self#get_element_initializations vinfo in
@@ -352,6 +487,66 @@ object (self)
                         poq#set_diagnostic_arg 1 argmsg;
                         None
                       end
+              end
+           (* A stack variable that is not an array (struct, union, scalar):
+              safe if an initialization of the whole object (memset, memcpy,
+              read, ...) covers all of its bytes, sizeof(T), padding included.
+              Member stores do not count, since they leave padding bytes
+              unspecified (C11 6.2.6.1p6). As for arrays, the range itself is
+              bounded by a separate ptr-upper-bound obligation. *)
+           | (ty, NoOffset) when not (is_array_type ty) ->
+              let tysize =
+                match size_of_type poq#fenv ty with
+                | XConst (IntConst n) -> Some n
+                | _ -> None in
+              begin
+                match (tysize, self#get_initialization_length vinfo) with
+                | (Some n, Some (deps, irname, irlen))
+                     when irlen#geq n
+                          && self#whole_initialization_stands vinfo ->
+                   let deps = join_dependencies deps1 deps in
+                   let msg =
+                     Printf.sprintf
+                       "%s (%s bytes) initialized by %s with %s bytes"
+                       vinfo.vname
+                       n#toString
+                       irname
+                       irlen#toString in
+                   Some (deps, msg)
+                | (Some n, Some (_, irname, irlen)) when irlen#geq n ->
+                   begin
+                     poq#set_diagnostic_arg
+                       1
+                       (Printf.sprintf
+                          ("stack variable %s (%s bytes) initialized by %s "
+                           ^^ "with %s bytes, but a member was stored and the "
+                           ^^ "type may have padding bytes (unspecified after a "
+                           ^^ "member store)")
+                          vinfo.vname
+                          n#toString
+                          irname
+                          irlen#toString);
+                     None
+                   end
+                | (Some n, Some (_, irname, irlen)) ->
+                   begin
+                     poq#set_diagnostic_arg
+                       1
+                       (Printf.sprintf
+                          ("stack variable %s (%s bytes); initialization by "
+                           ^^ "%s with length %s")
+                          vinfo.vname
+                          n#toString
+                          irname
+                          irlen#toString);
+                     None
+                   end
+                | _ ->
+                   begin
+                     poq#set_diagnostic_arg
+                       1 ("address of stack variable: " ^ vinfo.vname);
+                     None
+                   end
               end
            | _ ->
               begin

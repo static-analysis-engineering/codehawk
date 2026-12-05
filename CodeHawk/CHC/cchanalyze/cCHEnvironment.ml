@@ -1074,17 +1074,33 @@ object(self)
      global variable is assigned only at function entry and its facts may be
      stale. *)
   method get_vinfo_offset (v:variable_t) (vinfo:varinfo) =
-    (* the memory variable of an address-taken scalar has offset [0] (for an
-       array or struct, [0] is a part of the object) *)
+    (* The memory variable of an address-taken scalar has offset [0] (the
+       whole object, offset NoOffset). For an address-taken array or struct
+       the offset of the memory variable is the offset of the part of the
+       object (e.g., [i] for element i); it is returned as is (the memory
+       variable is based on the variable itself, so voffset is NoOffset).
+       A memory variable is created only for an access whose type is
+       consistent with the type of the object at that offset, so it denotes
+       the whole element or field. *)
+    let is_aggregate () =
+      match fenv#get_type_unrolled vinfo.vtype with
+      | TArray _ | TComp _ -> true
+      | _ -> false in
     let is_whole_object (offset: offset) =
       match offset with
       | NoOffset -> true
       | Index (Const (CInt (i64, _, _)), NoOffset) ->
-         Int64.equal i64 Int64.zero
-         && (match fenv#get_type_unrolled vinfo.vtype with
-             | TArray _ | TComp _ -> false
-             | _ -> true)
+         Int64.equal i64 Int64.zero && not (is_aggregate ())
       | _ -> false in
+    let memvar_offset (vvinfo: varinfo) (voffset: offset) (offset: offset) =
+      if vvinfo.vid <> vinfo.vid then
+        None
+      else if is_whole_object offset then
+        Some voffset
+      else
+        match voffset with
+        | NoOffset when is_aggregate () -> Some offset
+        | _ -> None in
     if self#is_local_variable v then
       let (vvinfo,offset) = self#get_local_variable v in
       if vvinfo.vid = vinfo.vid && not vinfo.vaddrof then
@@ -1102,16 +1118,10 @@ object(self)
       match memref#get_base with
       | CStackAddress stackvar when self#is_local_variable stackvar ->
          let (vvinfo,voffset) = self#get_local_variable stackvar in
-         if vvinfo.vid = vinfo.vid && is_whole_object offset then
-           Some voffset
-         else
-           None
+         memvar_offset vvinfo voffset offset
       | CGlobalAddress gvar when self#is_global_variable gvar ->
          let (vvinfo, voffset) = self#get_global_variable gvar in
-         if vvinfo.vid = vinfo.vid && is_whole_object offset then
-           Some voffset
-         else
-           None
+         memvar_offset vvinfo voffset offset
       | _ -> None
     else
       None
