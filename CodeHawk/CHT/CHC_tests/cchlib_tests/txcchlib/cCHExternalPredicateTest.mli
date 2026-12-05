@@ -26,5 +26,6 @@
    SOFTWARE.
    ============================================================================= *)
 
-(* Unit tests for the captures side effect in CCHExternalPredicate and the
-   summary reader; the test executable exports nothing. *)
+(* Unit tests for the captures side effect and the conditional predicate
+   (implies) in CCHExternalPredicate and the summary reader; the test executable
+   exports nothing. *)
