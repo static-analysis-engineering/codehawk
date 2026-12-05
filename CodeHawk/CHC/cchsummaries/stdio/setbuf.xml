@@ -2,7 +2,12 @@
 <codehawk-summary-file>
   <header date="2020-02-28 15:32:19"/>
   <function-summary name="setbuf">
-    <XXX>need a definition of BUFSIZ; set to 512 for now</XXX>
+    <!-- buf must point to an array of at least BUFSIZ characters
+         (C11 7.21.5.5p2). BUFSIZ is defined by the C library (glibc: 8192,
+         musl/newlib: 1024) and is at least 256 (C11 7.21.2p7); it is kept
+         symbolic (named constant BUFSIZ), so the buffer-size proof
+         obligation is not discharged without a value for the target
+         library. -->
     <parameters>
       <par name="stream" nr="1">
 	<pre>
@@ -21,7 +26,7 @@
 	  <apply>
 	    <deref-write-null/>
 	    <ci>buf</ci>
-	    <ci>512</ci>
+	    <ci>BUFSIZ</ci>
 	  </apply>
 	</math>
       </pre>

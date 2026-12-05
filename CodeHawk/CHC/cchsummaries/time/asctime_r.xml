@@ -65,17 +65,17 @@
 	  </apply>
 	</math>
       </post>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
-	    <initializes-range/>
+	    <initialized-range/>
 	    <ci>buf</ci>
 	    <cn>26</cn>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>

@@ -122,9 +122,10 @@ open CCHLibTypes
 
     {[ __attribute__ ((__const__)) int square(int x) ]}
 
-    This attribute will give rise to the postcondition (and side effect)
-    [XFunctional], which can be used to answer postcondition requests that
-    memory was not freed (among other things).
+    This attribute gives rise to the side effect (memory effect)
+    [XFunctional]: the function modifies nothing, so it also frees nothing and
+    preserves null-termination. The dependence of the return value on the
+    arguments alone is not represented.
  *)
 
 (** {3 format}
@@ -236,8 +237,11 @@ open CCHLibTypes
     unlike functions with the [const] attribute, have different return
     values.
 
-    This attribute will generate the [XPreservesAllMemory] and
-    [XPreservesNullTermination] side effects.
+    This attribute gives rise to the side effect (memory effect)
+    [XFunctional], as for [const]: GCC [pure] prohibits modifying any state
+    observable other than through the return value, so the function
+    modifies nothing; this subsumes [XPreservesAllMemory] and
+    [XPreservesNullTermination].
  *)
 
 (** {3 returns_nonnull}

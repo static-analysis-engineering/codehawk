@@ -161,6 +161,9 @@ let get_postconditions
        end
 
 
+(* Side effects of a call: the summary's side effects (memory effects), or the
+   call site's side-effect assumptions. Call-site post-assumptions are
+   postconditions and are not read here (see get_postconditions). *)
 let get_all_sideeffects
       (caller:string)
       (callee:string option)
@@ -174,11 +177,11 @@ let get_all_sideeffects
           if proof_scaffolding#has_direct_callsite caller context then
             let directcallsite =
               proof_scaffolding#get_direct_callsite caller context in
-            directcallsite#get_postassumes @ directcallsite#get_sideassumes
+            directcallsite#get_sideassumes
           else if proof_scaffolding#has_indirect_callsite caller context then
             let indirectcallsite =
               proof_scaffolding#get_indirect_callsite caller context in
-            indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
+            indirectcallsite#get_sideassumes
           else
             begin
               ch_error_log#add
@@ -192,7 +195,7 @@ let get_all_sideeffects
      if proof_scaffolding#has_indirect_callsite caller context then
        let indirectcallsite =
          proof_scaffolding#get_indirect_callsite caller context in
-       indirectcallsite#get_postassumes @ indirectcallsite#get_sideassumes
+       indirectcallsite#get_sideassumes
      else
        begin
          ch_error_log#add
@@ -400,9 +403,9 @@ let has_function_address_arg (env: c_environment_int) (args: exp list): bool =
 
 (* Names of the global variables whose value is protected across a call to
    [callee] by a contract: globals declared const in the global-variable
-   contracts, and globals that the callee preserves according to its side
-   effects or postconditions (XPreservesValue; a postcondition protects only if
-   it holds on both the normal and the error path). *)
+   contracts, and globals that the callee preserves according to its
+   postconditions (XPreservesValue, a postcondition; it protects
+   only if it holds on both the normal and the error path). *)
 let protected_globals
       (caller: string)
       (callee: string option)
@@ -421,15 +424,27 @@ let protected_globals
     | None -> []
     | Some _ ->
        let (post, errpost) = get_postconditions caller callee context in
-       let sepreserved = preserved (get_sideeffects caller callee context) in
-       let postpreserved =
-         match errpost with
-         | [] -> preserved post
-         | _ ->
-            let errpreserved = preserved errpost in
-            List.filter (fun n -> List.mem n errpreserved) (preserved post) in
-       sepreserved @ postpreserved in
+       match errpost with
+       | [] -> preserved post
+       | _ ->
+          let errpreserved = preserved errpost in
+          List.filter (fun n -> List.mem n errpreserved) (preserved post) in
   const_globals @ callee_preserved
+
+
+(* The callee modifies nothing (XFunctional, a memory effect),
+   according to its side effects only. Attribute-derived side effects of
+   declarations (GCC const/pure) are not used until the dependency can be
+   recorded (#78 step 4). *)
+let declared_functional
+      (env: c_environment_int)
+      (callee: string option)
+      (context: program_context_int): bool =
+  match callee with
+  | Some _ ->
+     List.exists (fun (p, _) -> p = XFunctional)
+       (get_sideeffects env#get_functionname callee context)
+  | None -> false
 
 
 (* Global variables are accessible to every function, so a call
@@ -438,7 +453,8 @@ let protected_globals
    command (as a list of zero or one commands) for the variables representing
    the unprotected globals. A library function with a summary is trusted to
    have only the side effects listed in its summary (library code cannot name
-   the program's globals), unless it receives a callback. *)
+   the program's globals), unless it receives a callback. A callee declared
+   functional (modifies nothing) by its side effects modifies no global. *)
 let global_abstracts
       (env: c_environment_int)
       (callee: string option)
@@ -449,7 +465,8 @@ let global_abstracts
     | Some fname ->
        (match get_function_summary fname with Some _ -> true | None -> false)
     | None -> false in
-  if summarized_library_call && not (has_function_address_arg env args) then
+  if (summarized_library_call && not (has_function_address_arg env args))
+     || declared_functional env callee context then
     []
   else
     let protected = protected_globals env#get_functionname callee context in
@@ -476,8 +493,8 @@ let global_abstracts
    (c_environment#get_call_frame_variables); globals are handled by
    global_abstracts. Not abstracted for a library function with a summary
    (trusted to have only the listed side effects) unless it receives a
-   callback, nor for a callee declared functional (no observable side
-   effects) by its side effects or postconditions. To be applied before the
+   callback, nor for a callee declared functional (modifies nothing) by its
+   side effects. To be applied before the
    recorded side effects of the call, so that these are not overwritten.
    Remaining gap: a summarized library function that writes through pointers
    stored in an argument (inflate: strm->next_out) cannot express this. *)
@@ -491,16 +508,8 @@ let frame_abstracts
     | Some fname ->
        (match get_function_summary fname with Some _ -> true | None -> false)
     | None -> false in
-  let declared_functional =
-    match callee with
-    | Some _ ->
-       let caller = env#get_functionname in
-       let (post, errpost) = get_postconditions caller callee context in
-       List.exists (fun (p, _) -> p = XFunctional)
-         ((get_sideeffects caller callee context) @ post @ errpost)
-    | None -> false in
   if (summarized_library_call && not (has_function_address_arg env args))
-     || declared_functional then
+     || declared_functional env callee context then
     []
   else
     match env#get_call_frame_variables with
@@ -1772,10 +1781,49 @@ object (self)
             [make_c_cmd (ASSIGN_SYM (rvar, SYM sym))] in
        Ok (callop :: (self#havoc_errno_write @ rcode))
 
+  (* The value of a length argument that is an integer constant expression:
+     integer constants, sizeof (type or expression; via
+     CCHCheckValid.get_num_value), casts, and +, -, *. A value is accepted
+     only if it is representable in the type of every cast and operation, so
+     that it is the value of the expression in C (no conversion or
+     wrap-around, C11 6.3.1.3); otherwise None (no initialized-range fact).
+     Analyzer issue #88(c). *)
+  method private constant_length_value (e: exp): numerical_t option =
+    let fits (n: numerical_t) (t: typ) =
+      match fenv#get_type_unrolled t with
+      | TInt (ik, _) -> CCHTypesUtil.int_fits_kind n ik
+      | _ -> false in
+    let rec eval (x: exp): numerical_t option =
+      match x with
+      | Const (CInt (i64, ik, _)) ->
+         Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
+      | CastE (t, y) ->
+         (match eval y with Some n when fits n t -> Some n | _ -> None)
+      | SizeOf _ | SizeOfE _ -> CCHCheckValid.get_num_value env#get_fdecls x
+      | BinOp ((PlusA | MinusA | Mult) as op, x1, x2, t) ->
+         (match (eval x1, eval x2) with
+          | (Some n1, Some n2) ->
+             let r =
+               match op with
+               | PlusA -> n1#add n2
+               | MinusA -> n1#sub n2
+               | _ -> n1#mult n2 in
+             if fits r t then Some r else None
+          | _ -> None)
+      | _ -> None in
+    eval e
+
   method private get_postconditions
                    (fname:string) (args:exp list) (_fnargs:xpr_t list) =
-    let (pcs, _epcs) =
+    let (pcs, epcs) =
       get_postconditions env#get_functionname (Some fname) context in
+    (* conditional postconditions apply only if their guard holds for the
+       arguments of this call *)
+    let pcs =
+      List.filter_map (fun (pc, a) ->
+          match CCHExternalPredicate.resolve_xconditionals args [pc] with
+          | [p] -> Some (p, a)
+          | _ -> None) pcs in
     let _ =
       log_diagnostics_result
         ~tag:"sym:get_postconditions"
@@ -1783,9 +1831,26 @@ object (self)
         __FILE__ __LINE__
         ["pcs: " ^
            (String.concat ", " (List.map annotated_xpredicate_to_string pcs))] in
+    (* The initialized-range symbol carries no condition, so the
+       postcondition is applied only if it holds in every outcome (no error
+       discriminator), e.g., memcpy, memset; not for asctime_r, read. *)
+    let unconditional =
+      match CCHPostInitializedSymbol.success_condition (List.map fst epcs) with
+      | Some CCHPostInitializedSymbol.Always -> true
+      | _ -> false in
     List.concat
       (List.map (fun (pc, _) ->
            match pc with
+           | XInitializedRange _ when not unconditional ->
+              begin
+                log_diagnostics_result
+                  ~tag:"sym:get_postconditions"
+                  ~msg:env#get_functionname
+                  __FILE__ __LINE__
+                  ["initialized-range postcondition of " ^ fname
+                   ^ " holds in the success outcome only: not applied"];
+                []
+              end
            | XInitializedRange (base, len) ->
               let basevar =
                 match base with
@@ -1829,13 +1894,7 @@ object (self)
                 match len with
                 | ArgValue (ParFormal n, ArgNoOffset) ->
                    let arg = List.nth args (n-1) in
-                   begin
-                     match arg with
-                     | Const (CInt (i64, ik, _))
-                       | CastE (_, Const (CInt (i64, ik, _))) ->
-                        Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
-                     | _ -> None
-                   end
+                   self#constant_length_value arg
                 | NumConstant n -> Some n
                 | _ -> None in
               begin
@@ -1872,7 +1931,9 @@ object (self)
            | _ -> acc) (Some []) sideeffects
 
   (* Out-parameter postconditions XInitialized (ArgAddressedValue (arg n,
-     ArgNoOffset)) of the callee (library summary, or contract of an external
+     ArgNoOffset)), or of a field f of that object (ArgFieldOffset (f,
+     ArgNoOffset), e.g., stat: buf->st_mode), of the callee (library summary, 
+     or contract of an external
      function, e.g., from chkc_initializes): the (scalar) locations of the
      object addressed by argument n (&lval) are assigned a post-initialized
      symbol (CCHPostInitializedSymbol). If the callee has an error
@@ -1898,12 +1959,20 @@ object (self)
            (fc#get_postconditions, fc#get_error_postconditions)
          else
            ([], []) in
+    (* conditional postconditions apply only if their guard holds for the
+       arguments of this call *)
+    let pcs = CCHExternalPredicate.resolve_xconditionals args pcs in
     let outparams =
       List.filter_map (fun pc ->
           match pc with
           | XInitialized
             (ArgAddressedValue (ArgValue (ParFormal n, ArgNoOffset), ArgNoOffset))
-               when n >= 1 && n <= List.length args -> Some (n, pc)
+               when n >= 1 && n <= List.length args -> Some (n, None)
+          | XInitialized
+            (ArgAddressedValue
+               (ArgValue (ParFormal n, ArgNoOffset),
+                ArgFieldOffset (f, ArgNoOffset)))
+               when n >= 1 && n <= List.length args -> Some (n, Some f)
           | _ -> None) pcs in
     match outparams with
     | [] -> []
@@ -1954,10 +2023,42 @@ object (self)
                        []
                   | _ -> [])
               | Error _ -> [] in
+          (* the object designated by lval, or its field f *)
+          let target (field: string option) ((host, off) as lval: lval)
+              : lval option =
+            match field with
+            | None -> Some lval
+            | Some f ->
+               match type_of_lval fdecls lval with
+               | Ok ty ->
+                  (match fenv#get_type_unrolled ty with
+                   | TComp (ckey, _) ->
+                      let cinfo = fenv#get_comp ckey in
+                      if cinfo.cstruct
+                         && List.exists (fun (fi: fieldinfo) -> fi.fname = f)
+                              cinfo.cfields then
+                        Some (host, add_offset off (Field ((f, ckey), NoOffset)))
+                      else
+                        None
+                   | _ -> None)
+               | Error _ -> None in
           let ictxt = ccontexts#index_context context in
-          List.concat_map (fun (n, _) ->
+          List.concat_map (fun (n, field) ->
               match strip_casts (List.nth args (n - 1)) with
-              | AddrOf lval ->
+              | AddrOf lval0 ->
+                 (match target field lval0 with
+                  | None ->
+                     begin
+                       log_diagnostics_result
+                         ~tag:"get_outparam_post_assigns"
+                         ~msg:env#get_functionname
+                         __FILE__ __LINE__
+                         ["field " ^ (Option.value field ~default:"")
+                          ^ " of argument " ^ (string_of_int n) ^ " of "
+                          ^ fname ^ " not found: postcondition not applied"];
+                       []
+                     end
+                  | Some lval ->
                  List.concat_map (fun lv ->
                      let v = exp_translator#translate_lhs context lv in
                      if v#isTmp then
@@ -1984,10 +2085,78 @@ object (self)
                              pi_arg = n;
                              pi_rv_index = rvindex;
                              pi_prior_index = priorindex;
-                             pi_condition = cond } in
+                             pi_condition = cond;
+                             pi_field = field } in
                        priorcopy @ [make_c_cmd (ASSIGN_SYM (v, SYM sym))])
-                   (leaves 0 lval)
+                   (leaves 0 lval))
               | _ -> []) outparams
+
+  (* Formatted input (scanf family; side effect formatted-input(arg n), with
+     arg n the format string): the objects addressed by the arguments after
+     n may be written (memory effect); the k-th of them (k = 1, 2, ...) is
+     initialized if the return
+     value is at least k (C11 7.21.6.2p16: the number of input items
+     assigned, or EOF before the first conversion). This is sound with
+     suppressed assignments (%*d takes no argument) and with %n (stores
+     without being counted): an argument at position k is the target of at
+     most the k-th counted assignment, and if the return value is at least
+     k, all arguments up to that assignment have been written. The target
+     locations are those of the earlier unconditional translation; each gets
+     a post-initialized symbol with condition return >= k, and the state
+     before the call is kept for the outcome where the condition fails. *)
+  method private get_formatted_input_assigns
+                   (fname: string)
+                   (fvid: int)
+                   (args: exp list)
+                   (fnargs: xpr_t list)
+                   (n: int): nested_cmd_t list =
+    let vinfo = TR.tget_ok (fdecls#get_varinfo_by_vid fvid) in
+    let fnxargs = List.map (orakel#get_external_value context) fnargs in
+    let frVar = env#mk_function_return_value location context vinfo fnxargs in
+    let rvindex = frVar#getName#getSeqNumber in
+    let ictxt = ccontexts#index_context context in
+    let target (arg: exp): variable_t option =
+      match arg with
+      | AddrOf lval | StartOf lval ->
+         let v = exp_translator#translate_lhs context lval in
+         if v#isTmp then None else Some v
+      | _ ->
+         (match exp_translator#translate_exp context arg with
+          | XVar v when env#is_memory_address v ->
+             let memaddress = env#get_memory_reference v in
+             if memaddress#is_stack_reference then
+               Some memaddress#get_stack_address_var
+             else if memaddress#is_global_reference then
+               Some memaddress#get_global_address_var
+             else
+               None
+          | _ -> None) in
+    List.concat
+      (List.mapi (fun i0 arg ->
+           let argix = i0 + 1 in
+           if argix <= n then
+             []
+           else
+             match target arg with
+             | None -> []
+             | Some v ->
+                let k = argix - n in
+                let prior =
+                  env#mk_augmentation_variable
+                    ("$outparam-prior$" ^ (string_of_int v#getName#getSeqNumber))
+                    "outparam_prior" ictxt SYM_VAR_TYPE in
+                let sym =
+                  CCHPostInitializedSymbol.to_symbol {
+                      pi_callee = fname;
+                      pi_callee_vid = fvid;
+                      pi_line = location.line;
+                      pi_arg = argix;
+                      pi_rv_index = rvindex;
+                      pi_prior_index = prior#getName#getSeqNumber;
+                      pi_condition = CCHPostInitializedSymbol.InRange (Some k, None);
+                      pi_field = None } in
+                [make_c_cmd (ASSIGN_SYM (prior, SYM_VAR v));
+                 make_c_cmd (ASSIGN_SYM (v, SYM sym))]) args)
 
   method private havoc_errno_write =
       let unknownSym = CCHErrnoWritePredicateSymbol.to_symbol CCHErrnoWritePredicateSymbol.Unknown in
@@ -2090,159 +2259,13 @@ object (self)
                  uninitialized (a location written is initialized, one not
                  written keeps its state), so nothing is abstracted; in
                  particular the initialization recorded by an
-                 initializes-range side effect of the same call (memset,
-                 memcpy, read) is kept. *)
+                 initialized-range postcondition of the same call (memset,
+                 memcpy) is kept. Initialization is a postcondition:
+                 see get_postconditions and get_outparam_post_assigns. *)
               []
 
            | XFormattedInput (ArgValue (ParFormal n, ArgNoOffset)) ->
-              let (assignments, _) =
-                List.fold_left (fun (acc, i) arg ->
-                    match arg with
-                    | AddrOf lval | StartOf lval ->
-                       let v = exp_translator#translate_lhs context lval in
-                       let sym =
-                         new symbol_t
-                           ("assignedAt#" ^ (string_of_int location.line)) in
-                       let assign = ASSIGN_SYM (v, SYM sym) in
-                       ((make_c_cmd assign) :: acc, i+1)
-                    | _ ->
-                       let v = exp_translator#translate_exp context arg in
-                       match v with
-                       | XVar v ->
-                          if env#is_memory_address v then
-                            let memaddress = env#get_memory_reference v in
-                            if memaddress#is_stack_reference then
-                              let stackvar = memaddress#get_stack_address_var in
-                              let sym =
-                                new symbol_t
-                                  ("assignedAt#" ^ (string_of_int location.line)) in
-                              let assign = ASSIGN_SYM (stackvar, SYM sym) in
-                              ((make_c_cmd assign) :: acc, i+1)
-                            else if memaddress#is_global_reference then
-                              let globalvar = memaddress#get_global_address_var in
-                              let sym =
-                                new symbol_t
-                                  ("assignedAt#" ^ (string_of_int location.line)) in
-                              let assign = ASSIGN_SYM (globalvar, SYM sym) in
-                              ((make_c_cmd assign) :: acc, i+1)
-                            else
-                              (acc, i+1)
-                          else
-                            (acc, i+1)
-                       | _ ->  (acc, i+1)) ([], n) args in
-              assignments
-           | XInitialized (ArgAddressedValue (
-                               ArgValue (ParFormal n, ArgNoOffset),
-                               ArgFieldOffset (s, ArgNoOffset))) ->
-              let arg = List.nth args (n-1) in
-              begin
-                match arg with
-                | AddrOf (Var (_vname, vid), NoOffset)
-                  | CastE (_, AddrOf (Var (_vname,vid),NoOffset)) ->
-                   TR.tfold
-                     ~ok:(fun vinfo ->
-                       begin
-                         match vinfo.vtype with
-                         | TComp (ckey,_) ->
-                            let v =
-                              env#mk_program_var
-                                vinfo (Field ((s,ckey),NoOffset)) SYM_VAR_TYPE in
-                            let atts = ["se:"; fname] in
-                            let sym =
-                              new symbol_t
-                                ~atts ("assignedAt#" ^ (string_of_int location.line)) in
-                            [make_c_cmd (ASSIGN_SYM (v, SYM sym))]
-                         | _ -> []
-                       end)
-                     ~error:(fun e ->
-                       begin
-                         log_error_result
-                           ~tag:"get_sideeffect"
-                           ~msg:env#get_functionname
-                           __FILE__ __LINE__
-                           [String.concat "; " e];
-                         []
-                       end)
-                     (fdecls#get_varinfo_by_vid vid)
-                | _ -> []
-              end
-           | XInitializedRange (base, len) ->
-              let basevar =
-                match base with
-                | ArgValue (ParFormal n, ArgNoOffset) ->
-                   let arg = List.nth args (n-1) in
-                   begin
-                     match arg with
-                     | CastE (_, StartOf (Var (_vname, vid), offset)) ->
-                        TR.tfold
-                          ~ok:(fun vinfo ->
-                            Some (env#mk_program_var vinfo offset SYM_VAR_TYPE))
-                          ~error:(fun err ->
-                            begin
-                              log_diagnostics_result
-                                ~tag:"get_sideeffect"
-                                ~msg:env#get_functionname
-                                __FILE__ __LINE__
-                                [String.concat ", " err];
-                              None
-                            end)
-                        (env#get_varinfo vid)
-                     | CastE (_, Lval (Var (_vname,vid), offset)) ->
-                        TR.tfold
-                          ~ok:(fun vinfo ->
-                            Some (env#mk_program_var vinfo offset SYM_VAR_TYPE))
-                          ~error:(fun err ->
-                            begin
-                              log_diagnostics_result
-                                ~tag:"get_sideeffect"
-                                ~msg:env#get_functionname
-                                __FILE__ __LINE__
-                                [String.concat ", " err];
-                              None
-                            end)
-                          (env#get_varinfo vid)
-                     | _ ->
-                        begin
-                          log_diagnostics_result
-                            ~tag:"get_sideeffect:sym:initialized-range"
-                            ~msg:env#get_functionname
-                            __FILE__ __LINE__
-                            ["no base variable found for " ^ (p2s (s_term_to_pretty base))];
-                          None
-                        end
-                   end
-                | _ ->
-                   begin
-                     log_diagnostics_result
-                       ~tag:"get_sideeffect:sym:initialized-range"
-                       ~msg:env#get_functionname
-                       __FILE__ __LINE__
-                       ["base term not recognized: " ^ (p2s (s_term_to_pretty base))];
-                     None
-                   end in
-              let lenvalue =
-                match len with
-                | ArgValue (ParFormal n, ArgNoOffset) ->
-                   let arg = List.nth args (n-1) in
-                   begin
-                     match arg with
-                     | Const (CInt (i64,_,_))
-                       | CastE (_, Const (CInt (i64, _, _))) ->
-                        Some (Int64.to_int i64)
-                     | _ -> None
-                   end
-                | _ -> None in
-              begin
-                match (basevar,lenvalue) with
-                | (Some v, Some l) ->
-                   [make_c_cmd
-                      (ASSIGN_SYM (
-                           v,
-                           SYM (new symbol_t
-                                  ~atts:[fname; string_of_int l]
-                                  "initialized-range")))]
-                | _ -> []
-              end
+              self#get_formatted_input_assigns fname fvid args fnargs n
            | _ -> []) sideeffects) in
     sitevarassigns :: xsitevarassigns :: errno_sideeffect @ seeffects
 

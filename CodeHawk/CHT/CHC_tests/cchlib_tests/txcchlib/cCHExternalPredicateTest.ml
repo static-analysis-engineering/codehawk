@@ -283,11 +283,155 @@ let test_library_summaries () =
   end
 
 
+(* Conditional predicates: XConditional (guard, p), xml implies; the guard is
+   evaluated syntactically on the call arguments. *)
+
+let math_xml (app: string) = "<x><math>" ^ app ^ "</math></x>"
+
+let read_math (xml: string) =
+  let doc = readXmlDocumentString xml in
+  read_xml_xpredicate (doc#getRoot#getTaggedChild "math") params
+
+let notnull_s1 = "<apply><not-null/><ci>s1</ci></apply>"
+
+let nullptr = CastE (TPtr (TVoid [], []), Const (CInt (0L, IInt, None)))
+let ptrvar = Lval (Var ("p", 7), NoOffset)
+let addrof = AddrOf (Var ("x", 8), NoOffset)
+let strlit = Const (CStr "abc")
+
+let opt_str (b: bool option) =
+  match b with Some true -> "true" | Some false -> "false" | None -> "unknown"
+
+let recvfrom_conditionals (fs: function_summary_t) =
+  let count l =
+    List.length
+      (List.filter (fun (p, _) ->
+           match p with XConditional _ -> true | _ -> false) l) in
+  (count fs.fs_preconditions, count fs.fs_postconditions)
+
+
+let test_conditional () =
+  begin
+    TS.new_testsuite (testname ^ "-conditional") "2026-12-03";
+
+    TS.add_simple_test
+      ~title:"roundtrip"
+      (fun () ->
+        let p =
+          XConditional
+            (XNotNull (arg 1),
+             XInitialized (ArgAddressedValue (arg 2, ArgNoOffset))) in
+        let node = xmlElement "post" in
+        let _ = write_xmlx_xpredicate node params p in
+        let doc =
+          readXmlDocumentString
+            ("<x>" ^ (pretty_to_string node#toPretty) ^ "</x>") in
+        let rnode = (doc#getRoot#getTaggedChild "post")#getTaggedChild "math" in
+        A.equal_string (x2s p)
+          (String.concat ";" (List.map x2s (read_xml_xpredicate rnode params))));
+
+    TS.add_simple_test
+      ~title:"implies-deref-read"
+      (fun () ->
+        (* deref-read is initialized-range and not-null: two conditionals *)
+        let ps =
+          read_math
+            (math_xml
+               ("<apply><implies/>" ^ notnull_s1
+                ^ "<apply><deref-read/><ci>s2</ci>"
+                ^ "<apply><index-size/><cn>1</cn></apply></apply></apply>")) in
+        A.equal_string "2"
+          (string_of_int
+             (List.length
+                (List.filter (fun p ->
+                     match p with
+                     | XConditional (XNotNull (ArgValue (ParFormal 1, _)), _) -> true
+                     | _ -> false) ps))));
+
+    TS.add_simple_test
+      ~title:"guard-rejected"
+      (fun () ->
+        let r =
+          try
+            let _ =
+              read_math
+                (math_xml
+                   ("<apply><implies/>"
+                    ^ "<apply><initialized/><ci>s1</ci></apply>"
+                    ^ "<apply><not-null/><ci>s2</ci></apply></apply>")) in
+            "accepted"
+          with _ -> "rejected" in
+        A.equal_string "rejected" r);
+
+    TS.add_simple_test
+      ~title:"eval-guard"
+      (fun () ->
+        let g n = XNotNull (arg n) and gn n = XNull (arg n) in
+        let args = [nullptr; ptrvar; addrof; strlit] in
+        begin
+          A.equal_string
+            ~msg:"not-null(NULL)" "false" (opt_str (eval_xguard (g 1) args));
+          A.equal_string
+            ~msg:"null(NULL)" "true" (opt_str (eval_xguard (gn 1) args));
+          A.equal_string
+            ~msg:"not-null(p)" "unknown" (opt_str (eval_xguard (g 2) args));
+          A.equal_string
+            ~msg:"not-null(&x)" "true" (opt_str (eval_xguard (g 3) args));
+          A.equal_string
+            ~msg:"not-null(str)" "true" (opt_str (eval_xguard (g 4) args));
+          A.equal_string
+            ~msg:"out of range" "unknown" (opt_str (eval_xguard (g 5) args))
+        end);
+
+    TS.add_simple_test
+      ~title:"resolve"
+      (fun () ->
+        let post = XInitialized (ArgAddressedValue (arg 2, ArgNoOffset)) in
+        let ps = [XConditional (XNotNull (arg 1), post); XNotNull ReturnValue] in
+        begin
+          A.equal_string ~msg:"guard true" "2"
+            (string_of_int
+               (List.length (resolve_xconditionals [addrof; addrof] ps)));
+          A.equal_string ~msg:"guard false" "1"
+            (string_of_int
+               (List.length (resolve_xconditionals [nullptr; addrof] ps)));
+          A.equal_string ~msg:"guard unknown" "1"
+            (string_of_int
+               (List.length (resolve_xconditionals [ptrvar; addrof] ps)))
+        end);
+
+    TS.add_simple_test
+      ~title:"relates-under-guard"
+      (fun () ->
+        A.equal_string "true"
+          (bool_str
+             (xpredicate_relates_return_to_arg 2
+                (XConditional
+                   (XNotNull (arg 1), XRelationalExpr (Eq, ReturnValue, arg 2))))));
+
+    TS.add_simple_test
+      ~title:"recvfrom-summary"
+      (fun () ->
+        let name = "lib:socket/recvfrom.xml" in
+        begin
+          function_summary_library#read_function_summary_string
+            name (read_file (Filename.concat summarydir "socket/recvfrom.xml"));
+          let (npre, npost) =
+            recvfrom_conditionals (function_summary_library#get_summary name) in
+          A.equal_string "3,1"
+            ((string_of_int npre) ^ "," ^ (string_of_int npost))
+        end);
+
+    TS.launch_tests ()
+  end
+
+
 let () =
   begin
     TS.new_testfile testname lastupdated;
     test_relations ();
     test_xml ();
     test_library_summaries ();
+    test_conditional ();
     TS.exit_file ()
   end

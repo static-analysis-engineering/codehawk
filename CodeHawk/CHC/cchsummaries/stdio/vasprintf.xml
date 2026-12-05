@@ -36,17 +36,7 @@
 	  </apply>
 	</math>
       </post>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <const/>
-	    <ci>fmt</ci>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
 	    <allocation-base/>
@@ -54,6 +44,16 @@
 	      <addressed-value/>
 	      <ci>strp</ci>
 	    </apply>
+	  </apply>
+	</math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>fmt</ci>
 	  </apply>
 	</math>
       </sideeffect>
@@ -72,6 +72,23 @@
 	    <runtime-value/>
 	  </apply>
 	</math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="none"/>
+            <ci>fmt</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>ap</ci>
+            <runtime-value/>
+          </apply>
+        </math>
       </sideeffect>
     </sideeffects>
   </function-summary>

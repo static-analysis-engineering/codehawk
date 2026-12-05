@@ -260,11 +260,30 @@
 	</math>
       </error-post>
     </postconditions>
+    <!-- Analyzer issue #78 (functional summaries): localtime returns a
+         pointer to a statically allocated struct tm that "may be
+         overwritten" by any later call to gmtime, localtime, ctime or
+         asctime (C11 7.27.3p1), and it sets the time zone information as
+         tzset does (POSIX: tzname, timezone, daylight), so it is not
+         functional. Not preserves-all-memory either (as for getenv): the
+         static result and the time zone globals are modified, and an
+         effect restricted to that storage cannot be expressed.
+         const(timer) (the time value is not modified), captures(timer,
+         none) (not retained). -->
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <const/>
+	    <ci>timer</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <captures channels="none"/>
+	    <ci>timer</ci>
 	  </apply>
 	</math>
       </sideeffect>

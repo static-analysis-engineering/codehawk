@@ -1372,8 +1372,9 @@ object (self)
         not memreg#is_null) syms
 
   method private get_exp_buffer_index_size
-                   (e:exp):(string * xpr_t * xpr_t) option =
-    (* return index size and offset (in terms of elements) *)
+                   (e:exp):(string * xpr_t * xpr_t * typ) option =
+    (* return index size and offset (in terms of elements), and the element
+       type of the array, which determines the size of an element *)
     try
       match e with
       | CastE (_, StartOf (Var (vname, vid), offset))
@@ -1384,14 +1385,14 @@ object (self)
            TR.tfold
              ~ok:(fun vinfo ->
                match vinfo.vtype with
-               | TArray (_,Some len, _) ->
+               | TArray (elemty, Some len, _) ->
                   begin
                     match offset with
                     | NoOffset ->
-                       Some (vname,self#e2x len,zero_constant_expr)
+                       Some (vname, self#e2x len, zero_constant_expr, elemty)
                     | Index (Const (CInt (i64, _, _)), NoOffset) ->
                        let xoffset = num_constant_expr (mkNumericalFromInt64 i64) in
-                       Some (vname, self#e2x len, xoffset)
+                       Some (vname, self#e2x len, xoffset, elemty)
                     | _ -> None
                   end
                | _ -> None)
@@ -1599,12 +1600,17 @@ object (self)
    * a lower bound on the buffer size and an upper bound on the offset *)
   method get_buffer_offset_size
            (arg:int)
-           (typ:typ)
+           (_typ:typ)
            (e:exp):(string * xpr_t * xpr_t * dependencies_t) option =
     let invs = self#get_invariants arg in
     match self#get_exp_buffer_index_size e with
-    | Some (name,indexsize,indexoffset) ->
-       let typesize = size_of_type fenv typ in
+    | Some (name, indexsize, indexoffset, elemty) ->
+       (* The size and offset in bytes are determined by the declared array
+          (element count times the size of its element type), not by the
+          type of the proof obligation, which may differ after a cast
+          (analyzer issue #90: char b[10] accessed as int * is 10 bytes,
+          not 40). *)
+       let typesize = size_of_type fenv elemty in
        let bytesize = simplify_xpr (XOp (XMult, [indexsize; typesize])) in
        let byteoffset = simplify_xpr (XOp (XMult, [indexoffset; typesize])) in
        let deps = DLocal [] in

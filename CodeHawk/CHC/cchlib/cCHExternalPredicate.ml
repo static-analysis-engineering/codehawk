@@ -229,6 +229,7 @@ let xpredicate_tag p =
   | XPolicyValue _ -> "policy-value"
   | XPolicyTransition _ -> "policy-transition"
   | XWritesErrno -> "writes-errno"
+  | XConditional _ -> "implies"
 
 
 class s_term_walker_t =
@@ -327,6 +328,11 @@ object (self)
     | XPolicyValue (t,_,_) -> wt 1 t
     | XPolicyTransition (t,_,_) -> wt 1 t
     | XWritesErrno -> ()
+    | XConditional (g, p) ->
+       begin
+         self#walk_xpredicate g;
+         self#walk_xpredicate p
+       end
 
 end
 
@@ -427,7 +433,7 @@ let rec s_term_to_pretty s =
          STR ")"]
 
 
-let xpredicate_to_pretty p =
+let rec xpredicate_to_pretty p =
   let sp = s_term_to_pretty in
   let namet name t = LBLOCK [STR name; STR "("; sp t; STR ")"] in
   match p with
@@ -537,6 +543,13 @@ let xpredicate_to_pretty p =
          STR ",transition:";
          STR ptrans]
   | XWritesErrno -> STR "writes-errno"
+  | XConditional (g, p) ->
+     LBLOCK [
+         STR "implies(";
+         xpredicate_to_pretty g;
+         STR ", ";
+         xpredicate_to_pretty p;
+         STR ")"]
 
 
 let rec get_term_parameters (t:s_term_t) =
@@ -579,7 +592,7 @@ and get_optterm_global_variables  (t:s_term_t option) =
   match t with Some t -> get_term_global_variables t | _ -> []
 
 
-let get_xpredicate_terms (pred:xpredicate_t) =
+let rec get_xpredicate_terms (pred:xpredicate_t) =
   match pred with
   | XFalse
     | XFunctional
@@ -624,6 +637,7 @@ let get_xpredicate_terms (pred:xpredicate_t) =
     | XRelationalExpr (_, t1, t2)
     | XRevBuffer (t1, t2) ->  [t1; t2]
   | XPreservesAllMemoryX l ->  l
+  | XConditional (g, p) -> (get_xpredicate_terms g) @ (get_xpredicate_terms p)
   | XTainted (t,optlb,optub) ->
      match (optlb,optub) with
      | (Some t1, Some t2) -> [t; t1; t2]
@@ -715,7 +729,7 @@ let rec s_term_to_dfs_string (t:s_term_t) =
   | MinValue (t1, t2) -> String.concat "," [tag; tdfs t1; tdfs t2]
 
 
-let xpredicate_to_dfs_string (p:xpredicate_t) =
+let rec xpredicate_to_dfs_string (p:xpredicate_t) =
   let tag = xpredicate_mcts#ts p in
   let optag = binop_mfts#ts in
   let tdfs = s_term_to_dfs_string in
@@ -769,6 +783,9 @@ let xpredicate_to_dfs_string (p:xpredicate_t) =
      String.concat "," [tag; tdfs t; capture_channels_mfts#ts c]
   | XRelationalExpr (op,t1,t2) ->
      String.concat "," [tag; (optag op); (tdfs t1); (tdfs t2)]
+  | XConditional (g, p) ->
+     String.concat
+       "," [tag; xpredicate_to_dfs_string g; xpredicate_to_dfs_string p]
   | XTainted (t,optlb,optub) ->
      String.concat "," [tag; (tdfs t) ; (optdfs optlb); (optdfs optub)]
 
@@ -787,10 +804,55 @@ let xpredicate_relates_return_to_arg (i: int) (p: xpredicate_t): bool =
         match t with
         | ArgValue (ParFormal j, ArgNoOffset) -> j = i
         | _ -> false) in
-  match p with
-  | XRelationalExpr ((Eq | Ge | Gt | Le | Lt), t1, t2) ->
-     (is_return t1 && is_arg t2) || (is_return t2 && is_arg t1)
-  | _ -> false
+  let rec relates p =
+    match p with
+    | XRelationalExpr ((Eq | Ge | Gt | Le | Lt), t1, t2) ->
+       (is_return t1 && is_arg t2) || (is_return t2 && is_arg t1)
+    (* a relation that holds under a guard may relate them *)
+    | XConditional (_, q) -> relates q
+    | _ -> false in
+  relates p
+
+
+(* Nullness of a pointer argument that is evident from its syntax:
+   Some true for a null pointer constant (an integer constant 0, possibly
+   cast; C11 6.3.2.3p3), Some false for the address of a named object or
+   function, an array (decayed), or a string literal; None otherwise (also
+   for the address of a dereference, whose value is the dereferenced
+   pointer). *)
+let rec syntactic_nullness (e: exp): bool option =
+  match e with
+  | CastE (_, e1) -> syntactic_nullness e1
+  | Const (CInt (i64, _, _)) when Int64.equal i64 Int64.zero -> Some true
+  | AddrOf (Var _, _) | StartOf (Var _, _) -> Some false
+  | Const (CStr _) | Const (CWStr _) -> Some false
+  | AddrOfLabel _ -> Some false
+  | _ -> None
+
+
+let eval_xguard (guard: xpredicate_t) (args: exp list): bool option =
+  let arg n =
+    if n >= 1 && n <= List.length args then Some (List.nth args (n - 1)) else None in
+  match guard with
+  | XNotNull (ArgValue (ParFormal n, ArgNoOffset)) ->
+     (match arg n with
+      | Some e -> Option.map not (syntactic_nullness e)
+      | None -> None)
+  | XNull (ArgValue (ParFormal n, ArgNoOffset)) ->
+     (match arg n with
+      | Some e -> syntactic_nullness e
+      | None -> None)
+  | _ -> None
+
+
+let resolve_xconditionals (args: exp list) (preds: xpredicate_t list) =
+  List.filter_map (fun p ->
+      match p with
+      | XConditional (guard, q) ->
+         (match eval_xguard guard args with
+          | Some true -> Some q
+          | _ -> None)
+      | _ -> Some p) preds
 
 
 let captures_declaration_conflicts
@@ -977,10 +1039,44 @@ let read_xml_instr
             STR " (2 expected)"])
 
 
-let read_xml_xpredicate
-      (node:xml_element_int) ?(gvars=[]) params : xpredicate_t list =
-  let getc = node#getTaggedChild in
-  let xapp = (getc "apply")#getChildren in
+(* [read_xml_xpredicate_apply node appnode]: the predicate(s) of the apply
+   element [appnode] (a child of [node], used for error messages). An
+   [implies] apply has two apply children, a guard (not-null or null of a
+   term) and a predicate; it gives an XConditional for each predicate that
+   the second apply denotes (e.g., deref-read: initialized-range and
+   not-null). *)
+let rec read_xml_xpredicate_apply
+      (node:xml_element_int)
+      (appnode:xml_element_int)
+      ?(gvars=[])
+      params : xpredicate_t list =
+  let getc (_tag: string) = appnode in
+  let xapp = appnode#getChildren in
+  match xapp with
+  | opnode :: guardnode :: prednodes when opnode#getTag = "implies" ->
+     let guard =
+       match read_xml_xpredicate_apply node guardnode ~gvars params with
+       | [ (XNotNull _ | XNull _) as g ] -> g
+       | _ ->
+          raise_error
+            appnode
+            (LBLOCK [
+                 STR "read_xml_xpredicate: the guard of implies must be ";
+                 STR "not-null or null of a term"]) in
+     let preds =
+       match prednodes with
+       | [prednode] -> read_xml_xpredicate_apply node prednode ~gvars params
+       | _ ->
+          raise_error
+            appnode
+            (STR "read_xml_xpredicate: implies expects a guard and one predicate") in
+     List.map (fun p ->
+         match p with
+         | XConditional _ ->
+            raise_error
+              appnode (STR "read_xml_xpredicate: nested implies not supported")
+         | _ -> XConditional (guard, p)) preds
+  | _ ->
   let (n,op,terms) = read_xml_apply xapp ~gvars params in
   let get = n#getAttribute in
   let has = n#hasNamedAttribute in
@@ -1165,6 +1261,11 @@ let read_xml_xpredicate
        (LBLOCK [STR "read_xml_xpredicate invalid argument: "; STR s])
 
 
+let read_xml_xpredicate
+      (node:xml_element_int) ?(gvars=[]) params : xpredicate_t list =
+  read_xml_xpredicate_apply node (node#getTaggedChild "apply") ~gvars params
+
+
 let relational_op_to_xml_string op =
   match op with
   | Eq -> "eq"
@@ -1301,8 +1402,14 @@ let write_xmlx_xpredicate
       aNode#appendChildren ((xmlElement tag) :: (List.map txml terms));
       aNode
     end in
-  let pnode =
+  let rec pnode_of (x: xpredicate_t) =
     match x with
+    | XConditional (g, p) ->
+       let aNode = xmlElement "apply" in
+       begin
+         aNode#appendChildren [xmlElement "implies"; pnode_of g; pnode_of p];
+         aNode
+       end
     | XAllocationBase t -> apply_term "allocation-base" [t]
     | XControlledResource (s,t) ->
        let anode = apply_term "controlled-resource" [t] in
@@ -1369,6 +1476,7 @@ let write_xmlx_xpredicate
     | XUniquePointer t -> apply_term "unique-pointer" [t]
     | XValidMem t ->  apply_term "valid-mem" [t]
     | _ -> apply_term "nop"  [] in
+  let pnode = pnode_of x in
   begin
     mNode#appendChildren [pnode];
     node#appendChildren [mNode]

@@ -32,6 +32,19 @@
       <error-post>
       <math><apply><writes-errno/></apply></math>
       </error-post>
+      <post>
+	<math>
+	  <apply>
+	    <initialized/>
+	    <apply>
+	      <addressed-value>
+		<field name="st_mode"/>
+	      </addressed-value>
+	      <ci>buf</ci>
+	    </apply>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
 
     <sideeffects>
@@ -39,19 +52,6 @@
 	<math>
 	  <apply>
 	    <preserves-all-memory/>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <initializes/>
-	    <apply>
-	      <addressed-value>
-		<field name="st_mode"/>
-	      </addressed-value>
-	      <ci>buf</ci>
-	    </apply>
 	  </apply>
 	</math>
       </sideeffect>

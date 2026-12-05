@@ -21,16 +21,47 @@
 	  </apply>
 	</math>
       </pre>
+      <!-- POSIX recvfrom: address_len is "either a null pointer, if address
+           is a null pointer, or a pointer to a socklen_t object which on
+           input specifies the length of the supplied sockaddr structure".
+           Both conditions apply only if address is not null (analyzer issue
+           #89(a), (b)); address itself may be null. -->
       <pre name="addresswrite">
 	<math>
 	  <apply>
-	    <deref-write/>
-	    <ci>address</ci>
+	    <implies/>
 	    <apply>
-	      <byte-size/>
+	      <not-null/>
+	      <ci>address</ci>
+	    </apply>
+	    <apply>
+	      <deref-write-null/>
+	      <ci>address</ci>
 	      <apply>
-		<addressed-value/>
-		<ci>address_len</ci>
+		<byte-size/>
+		<apply>
+		  <addressed-value/>
+		  <ci>address_len</ci>
+		</apply>
+	      </apply>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
+      <pre name="addresslen">
+	<math>
+	  <apply>
+	    <implies/>
+	    <apply>
+	      <not-null/>
+	      <ci>address</ci>
+	    </apply>
+	    <apply>
+	      <deref-read/>
+	      <ci>address_len</ci>
+	      <apply>
+		<index-size/>
+		<cn>1</cn>
 	      </apply>
 	    </apply>
 	  </apply>
@@ -56,24 +87,38 @@
 	  </apply>
 	</math>
       </error-post>
+      <!-- On success the first return bytes of buffer are written (a
+           return of 0 writes none: zero-length datagram or orderly
+           shutdown); POSIX recvfrom. Was initialized(*buffer), which is
+           false for a return of 0 (analyzer issue #89(c)). -->
       <post>
 	<math>
 	  <apply>
-	    <initialized/>
-	    <apply>
-	      <addressed-value/>
-	      <ci>buffer</ci>
-	    </apply>
+	    <initialized-range/>
+	    <ci>buffer</ci>
+	    <return/>
 	  </apply>
 	</math>
       </post>
+      <!-- on output *address_len is the length of the stored address, if
+           address is not null (analyzer issue #89(d)); address_len is then
+           not null (precondition). If address is null, *address_len is not
+           written (Linux: move_addr_to_user only for a non-null address), so
+           the guard is on address, not on address_len. -->
       <post>
 	<math>
 	  <apply>
-	    <initialized/>
+	    <implies/>
 	    <apply>
-	      <addressed-value/>
-	      <ci>address_len</ci>
+	      <not-null/>
+	      <ci>address</ci>
+	    </apply>
+	    <apply>
+	      <initialized/>
+	      <apply>
+		<addressed-value/>
+		<ci>address_len</ci>
+	      </apply>
 	    </apply>
 	  </apply>
 	</math>

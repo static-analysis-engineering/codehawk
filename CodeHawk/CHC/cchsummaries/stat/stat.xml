@@ -27,25 +27,25 @@
     </preconditions>
     <postconditions>
       <zero-negone/>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
-	    <preserves-all-memory/>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <initializes/>
+	    <initialized/>
 	    <apply>
 	      <addressed-value>
 		<field name="st_mode"/>
 	      </addressed-value>
 	      <ci>buf</ci>
 	    </apply>
+	  </apply>
+	</math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
 	  </apply>
 	</math>
       </sideeffect>

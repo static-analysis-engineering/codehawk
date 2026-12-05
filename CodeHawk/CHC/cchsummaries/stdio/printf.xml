@@ -11,12 +11,31 @@
       </par>
     </parameters>
     <preconditions/>
-    <postconditions/>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <geq/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <lt/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </error-post>
+    </postconditions>
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
 	  </apply>
 	</math>
       </sideeffect>

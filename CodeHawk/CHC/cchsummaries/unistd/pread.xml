@@ -48,17 +48,17 @@
 	  </apply>
 	</math>
       </error-post>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
-	    <initializes-range/>
+	    <initialized-range/>
 	    <ci>buf</ci>
 	    <return/>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>

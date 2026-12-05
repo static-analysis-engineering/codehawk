@@ -30,11 +30,35 @@
 	</math>
       </error-post>
     </postconditions>
+    <!-- Analyzer issue #78 (functional summaries): chdir changes the
+         current working directory of the process, which changes the
+         resolution of later relative path names (open, unlink, ...), an
+         observable side effect not expressible as a memory effect (not
+         modeled), so it is not functional. It modifies no object in program
+         memory other than errno: preserves-all-memory (frees nothing),
+         const(path) (the path is not modified), captures(path, none) (the
+         path is not retained). -->
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>path</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <captures channels="none"/>
+	    <ci>path</ci>
 	  </apply>
 	</math>
       </sideeffect>

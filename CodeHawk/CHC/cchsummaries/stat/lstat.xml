@@ -27,12 +27,10 @@
     </preconditions>
     <postconditions>
       <zero-negone/>
-    </postconditions>
-    <sideeffects>
-      <sideeffect>
+      <post>
 	<math>
 	  <apply>
-	    <initializes/>
+	    <initialized/>
 	    <apply>
 	      <addressed-value>
 		<field name="st_mode"/>
@@ -41,7 +39,9 @@
 	    </apply>
 	  </apply>
 	</math>
-      </sideeffect>
+      </post>
+    </postconditions>
+    <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>

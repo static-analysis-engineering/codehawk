@@ -628,6 +628,17 @@ type xpredicate_t =
   | XWritesErrno
   (** function must write to errno **)
 
+  | XConditional of xpredicate_t * xpredicate_t
+  (** [XConditional (guard, p)]: [p] holds (postcondition) or is required
+      (precondition) only if [guard] holds for the arguments of the call
+      (e.g., recvfrom: address != NULL implies that *address_len is
+      initialized). The guard is [XNotNull t] or [XNull t]. At a call site
+      the guard is evaluated syntactically on the argument: a precondition
+      whose guard is false gives no proof obligation, otherwise (true or
+      unknown) the proof obligations of [p]; a postcondition is applied only
+      if the guard is true. Written in xml as an [implies] apply of two
+      predicates. *)
+
 type postrequest_t = int * xpredicate_t  (* fvid of callee *)
 
 type postassume_t = int * xpredicate_t (* fvid of callee *)

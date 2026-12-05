@@ -63,7 +63,8 @@
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <const/>
+	    <ci>name</ci>
 	  </apply>
 	</math>
       </sideeffect>

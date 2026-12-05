@@ -3,6 +3,7 @@
         cCHTypesUtilTest
         cCHCaptureAnalysisTest
         cCHExternalPredicateTest
+        cCHXPredicateCategoryTest
         )
   (deps (source_tree ../../../../CHC/cchsummaries))
   (libraries chlib chutil cchlib tchlib))

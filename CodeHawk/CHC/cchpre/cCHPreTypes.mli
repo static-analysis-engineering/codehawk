@@ -801,7 +801,14 @@ type po_predicate_t =
   (** lval has a value *)
 
   | PInitializedRange of exp * exp
-  (** number of elements that must have a value *)
+  (** [PInitializedRange (p, len)]: the first [len] bytes starting at [p]
+      must have a value. The length is a number of bytes, independent of the
+      type of [p] (an element count n of type T is expressed as
+      n * sizeof(T)); ntp lengths count bytes of a char string. Every byte
+      in the range must have been written, including padding bytes of
+      structs and of long double: padding takes unspecified values after a
+      member store (C11 6.2.6.1p6) and may be an indeterminate ("wobbly")
+      representation (WG14 DR 451). *)
 
   | PCast of typ * typ * exp
   (** exp must be compatible with the target type *)
@@ -877,6 +884,13 @@ type po_predicate_t =
 
   | PFormatString of exp
   (** exp must point to a string literal *)
+
+  | PNoWriteConversion of exp
+  (** the output format string exp contains no conversion that writes
+      through an argument ([%n], C11 7.21.6.1p8); a precondition of the
+      printf family that replaces a memory effect on the variadic arguments
+      in the library summaries (CERT FIO47-C). *)
+
   | PVarArgs of exp * int * exp list
   (** format string exp conforms with argument expressions *)
 

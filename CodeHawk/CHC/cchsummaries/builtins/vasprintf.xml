@@ -49,6 +49,23 @@
 	  </apply>
 	</math>
       </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="none"/>
+            <ci>fmt</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>ap</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
     </sideeffects>
   </function-summary>
 </codehawk-summary-file>

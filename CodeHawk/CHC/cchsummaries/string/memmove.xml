@@ -43,6 +43,15 @@
 	  </apply>
 	</math>
       </post>
+      <post>
+	<math>
+	  <apply>
+	    <initialized-range/>
+	    <ci>s1</ci>
+	    <ci>n</ci>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
     <sideeffects>
       <sideeffect>
@@ -57,15 +66,6 @@
 	  <apply>
 	    <const/>
 	    <ci>s2</ci>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <initializes-range/>
-	    <ci>s1</ci>
-	    <ci>n</ci>
 	  </apply>
 	</math>
       </sideeffect>

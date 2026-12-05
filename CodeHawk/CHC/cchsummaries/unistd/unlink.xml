@@ -13,7 +13,21 @@
     <postconditions>
       <zero-negone/>
     </postconditions>
+    <!-- Analyzer issue #78 (functional summaries): unlink removes a link
+         to a file (file system state), an observable side effect not
+         expressible as a memory effect (not modeled, as for write), so it
+         is not functional. It modifies no object in program memory other
+         than errno: preserves-all-memory (frees nothing), const(path) (kept;
+         the path is not modified), captures(path, none) (the path is not
+         retained). -->
     <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
       <sideeffect>
 	<math>
 	  <apply>
@@ -25,7 +39,8 @@
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <captures channels="none"/>
+	    <ci>path</ci>
 	  </apply>
 	</math>
       </sideeffect>

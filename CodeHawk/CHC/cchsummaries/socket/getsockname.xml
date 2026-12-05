@@ -3,18 +3,45 @@
   <header date="2020-02-22 23:32:53"/>
   <function-summary name="getsockname">
     <parameters>
-      <par name="address" nr="2">
-	<pre>
-	  <deref-write/>
-	</pre>
-      </par>
-      <par name="address_len" nr="3">
-	<pre>
-	  <deref-write/>
-	</pre>
-      </par>
+      <par name="address" nr="2"/>
+      <par name="address_len" nr="3"/>
     </parameters>
+    <!-- POSIX getsockname: "The address_len argument points to a socklen_t
+         object which on input specifies the length of the supplied sockaddr
+         structure, and on output specifies the length of the stored
+         address. If the actual length of the address is greater than the
+         length of the supplied sockaddr structure, the stored address shall
+         be truncated." Neither pointer may be null (no null case in POSIX).
+         Was: deref-write(address) (one struct sockaddr, no length) and
+         deref-write(address_len) (its input value is read). -->
     <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <deref-write/>
+	    <ci>address</ci>
+	    <apply>
+	      <byte-size/>
+	      <apply>
+		<addressed-value/>
+		<ci>address_len</ci>
+	      </apply>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <deref-read/>
+	    <ci>address_len</ci>
+	    <apply>
+	      <index-size/>
+	      <cn>1</cn>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
       <pre>
 	<math>
 	  <apply>
@@ -27,6 +54,18 @@
     </preconditions>
     <postconditions>
       <zero-negone/>
+      <!-- on success *address_len is the length of the stored address -->
+      <post>
+	<math>
+	  <apply>
+	    <initialized/>
+	    <apply>
+	      <addressed-value/>
+	      <ci>address_len</ci>
+	    </apply>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
     <sideeffects>
       <sideeffect>

@@ -86,6 +86,20 @@ object (self)
   method private memref_to_string (memref: memory_reference_int): string =
     "memory base: " ^ (p2s (memory_base_to_pretty memref#get_base))
 
+  (* The byte offset that must not exceed the size of the buffer. For
+     ptr-upper-bound (not dereferenced) this is the offset of the resulting
+     pointer (one past the end is allowed, C11 6.5.6p8). For
+     ptr-upper-bound-deref (strict) the accessed object of type typ occupies
+     sizeof(typ) bytes starting at that offset, so its end must not exceed
+     the size: offset + sizeof(typ) <= size. Checking offset < size only
+     covers the first byte (char b[10]; ((int * ) b)[2] accesses bytes 8..11).
+     Equivalent when offset and size are multiples of sizeof(typ). *)
+  method private end_offset (totaloffset: xpr_t) (typesize: xpr_t): xpr_t =
+    if strict then
+      simplify_xpr (XOp (XPlus, [totaloffset; typesize]))
+    else
+      totaloffset
+
   method var_implies_unsigned_length_conflict (invindex: int) (v: variable_t) =
     let default () =
       if poq#env#is_function_return_value v then
@@ -294,17 +308,22 @@ object (self)
                    (xoffset:xpr_t)       (* byte size *)
                    (xindexincr:xpr_t)    (* index size *) =
     let typesize = size_of_type poq#fenv typ in
-    let (op,xop) = if strict then (Lt,XLt) else (Le,XLe) in
-    let scompare = if strict then "less than" else "less than or equal to" in
+    let (op,xop) = (Le, XLe) in
+    let scompare =
+      if strict then
+        "plus typesize (end of the accessed element) is less than or equal to"
+      else
+        "is less than or equal to" in
     let xbyteincr = simplify_xpr (XOp (XMult, [xindexincr; typesize]))  in
     let totaloffset = simplify_xpr (XOp (XPlus, [xoffset; xbyteincr])) in
-    let xconstraint = XOp (xop, [totaloffset; xsize]) in
+    let endoffset = self#end_offset totaloffset typesize in
+    let xconstraint = XOp (xop, [endoffset; xsize]) in
     let (b,sconstraint) = simplify_expr xconstraint in
     (* the same constraint in difference form (offset - size) op 0, which
        the simplifier can decide for symbolic sizes, e.g., size n * 4 with
        offset (n - 1) * 4 (array parameter declared int a[static n]) *)
     let diffconstraint =
-      XOp (xop, [XOp (XMinus, [totaloffset; xsize]); zero_constant_expr]) in
+      XOp (xop, [XOp (XMinus, [endoffset; xsize]); zero_constant_expr]) in
     let sconstraint =
       if is_true sconstraint then
         sconstraint
@@ -319,7 +338,7 @@ object (self)
          ^ (x2s xindexincr)
          ^ " times typesize: "
          ^ (x2s typesize)
-         ^ " is " ^ scompare
+         ^ " " ^ scompare
          ^ " size: "
          ^ (x2s xsize)
          ^ " of buffer: "
@@ -335,6 +354,11 @@ object (self)
              gbyteincr
            else
              BinOp (PlusA,  goffset, gbyteincr, TInt (IInt, [])) in
+         let gtotaloffset =
+           if strict then
+             BinOp (PlusA, gtotaloffset, gtsize, TInt (IInt, []))
+           else
+             gtotaloffset in
          let gpred =
            PValueConstraint (BinOp (op, gtotaloffset, gsize, TInt (IBool, []))) in
          begin
@@ -555,14 +579,13 @@ object (self)
                    (xoffset:xpr_t)        (* byte size *)
                    (xindexincr:xpr_t) =   (* index size *)
     let typesize = size_of_type poq#fenv typ in
-    let (_op, xop) = if strict then (Lt, XLt) else (Le, XLe) in
-    let (_vop, vxop) = if strict then (Ge, XGe) else (Gt, XGt) in
     let xbyteincr = simplify_xpr (XOp (XMult, [xindexincr; typesize])) in
     let totaloffset = simplify_xpr (XOp (XPlus, [xoffset; xbyteincr])) in
-    let vxconstraint = XOp (vxop, [totaloffset; xsize]) in
+    let endoffset = self#end_offset totaloffset typesize in
+    let vxconstraint = XOp (XGt, [endoffset; xsize]) in
     let vsconstraint = simplify_xpr vxconstraint in
     if is_true vsconstraint then
-      let xconstraint = XOp (xop, [totaloffset; xsize]) in
+      let xconstraint = XOp (XLe, [endoffset; xsize]) in
       let msg =
         ("offset: "
          ^ (x2s xoffset)
@@ -570,6 +593,10 @@ object (self)
          ^ (x2s xindexincr)
          ^ " times typesize: "
          ^ (x2s typesize)
+         ^ (if strict then
+              " plus typesize (end of the accessed element)"
+            else
+              "")
          ^ " violates safety constraint:  "
          ^ (x2s xconstraint)) in
       Some (DLocal [], msg)
@@ -902,10 +929,10 @@ object (self)
                    (xoffset:xpr_t)    (* byte size *)
                    (xincr:xpr_t)      (* index size *)   =
     let typesize = size_of_type poq#fenv typ in
-    let (_op, xop) = if strict then (Lt, XLt) else (Le, XLe)  in
     let xbyteincr = simplify_xpr (XOp (XMult, [xincr; typesize])) in
     let totaloffset = simplify_xpr (XOp (XPlus, [xoffset; xbyteincr])) in
-    let xconstraint = XOp (xop, [totaloffset; xsize]) in
+    let endoffset = self#end_offset totaloffset typesize in
+    let xconstraint = XOp (XLe, [endoffset; xsize]) in
     let sconstraint = simplify_xpr xconstraint in
     if poq#is_api_expression sconstraint then
       let aconstraint = poq#get_api_expression sconstraint in

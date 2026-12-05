@@ -54,6 +54,15 @@
 	  </apply>
 	</math>
       </error-post>
+      <post>
+	<math>
+	  <apply>
+	    <initialized-range/>
+	    <ci>buf</ci>
+	    <cn>26</cn>
+	  </apply>
+	</math>
+      </post>
     </postconditions>
     <sideeffects>
       <sideeffect>
@@ -68,15 +77,6 @@
 	<math>
 	  <apply>
 	    <preserves-all-memory/>
-	  </apply>
-	</math>
-      </sideeffect>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <initializes-range/>
-	    <ci>buf</ci>
-	    <cn>26</cn>
 	  </apply>
 	</math>
       </sideeffect>

@@ -70,6 +70,7 @@ let po_predicate_tag p =
   | PControlledResource _ -> "controlled-resource"
   | PFormatCast _ -> "format-cast"
   | PFormatString _ -> "format-string"
+  | PNoWriteConversion _ -> "no-write-conversion"
   | PIndexLowerBound _ -> "index-lower-bound"
   | PIndexUpperBound _ -> "index-upper-bound"
   | PInitialized _ -> "initialized"
@@ -243,6 +244,7 @@ object (self)
          we 2 e2
        end
     | PFormatString e -> we 1 e
+    | PNoWriteConversion e -> we 1 e
     | PVarArgs (e, _n, el) ->
        begin
          we 1 e;
@@ -673,6 +675,8 @@ let po_predicate_to_full_pretty p =
          STR ")"]
   | PFormatString e ->
      LBLOCK [STR "format-string("; exp_to_pretty e; STR ")"]
+  | PNoWriteConversion e ->
+     LBLOCK [STR "no-write-conversion("; exp_to_pretty e; STR ")"]
   | PVarArgs (e, n, el) ->
      LBLOCK [
          STR "var-args(fmt:";
@@ -944,6 +948,8 @@ let po_predicate_to_pretty ?(full=false) (p:po_predicate_t) =
       LBLOCK [STR "common-base("; pe e1; STR ", "; pe e2; STR ")"]
     | PFormatString e ->
       LBLOCK [STR "format-string("; pe e; STR ")"]
+    | PNoWriteConversion e ->
+      LBLOCK [STR "no-write-conversion("; pe e; STR ")"]
     | PVarArgs (e, n, el) ->
        LBLOCK [
            STR "var-args(fmt:";
