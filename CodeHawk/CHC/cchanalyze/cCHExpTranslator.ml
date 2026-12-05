@@ -1146,7 +1146,27 @@ object (self)
        non-constant offset, which stands for more than one location *)
     let no_single_var (v: variable_t) =
       v#isTmp || not (env#has_constant_offset v) in
+    let is_pointer_lval (lval: lval) =
+      TR.tfold_default is_pointer_type false (type_of_lval fdecls lval) in
+    (* p, (T) p as a condition: true iff p is not null (C11 6.8.4.1p2,
+       6.5.9p6) *)
+    let not_null_conds (lval: lval) =
+      let symvar = self#translate_lhs_lval lval in
+      if no_single_var symvar then
+        (SKIP, SKIP)
+      else
+        (ASSERT (DISJOINT (symvar, nullsyms)),
+         ASSERT (SUBSET (symvar, nullsyms))) in
+    let swap (t, f) = (f, t) in
     match cond with
+    | Lval lval | CastE (_, Lval lval) when is_pointer_lval lval ->
+       not_null_conds lval
+    | UnOp (LNot, CastE (_, Lval lval), _) when is_pointer_lval lval ->
+       swap (not_null_conds lval)
+    | BinOp (Ne, Lval lval, e, _) when is_zero e && is_pointer_lval lval ->
+       not_null_conds lval
+    | BinOp (Eq, Lval lval, e, _) when is_zero e && is_pointer_lval lval ->
+       swap (not_null_conds lval)
     | UnOp (LNot, (Lval lval as e), _)
          when (TR.tfold_default is_pointer_type false (type_of_exp fdecls e)) ->
        let symvar = self#translate_lhs_lval lval in

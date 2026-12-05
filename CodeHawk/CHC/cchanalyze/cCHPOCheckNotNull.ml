@@ -217,42 +217,56 @@ object (self)
                    | _ -> None
                  end) (Some r) tl
 
+  (* Region sets (sym_pointersets domain). A pointer value that may be null
+     always includes a null symbol in its set, separate from the region it
+     points to otherwise: pointer parameters at function entry
+     (sym_pointersets_function_translator), values read from memory and
+     unknown values (base_region_syms, with_null_sym in the pointersets
+     expression translator), and return values of calls
+     (sym_pointersets_call_translator: get_post_assigns). The region symbol
+     of an external base variable (CBaseVar) or of an uninterpreted address
+     therefore denotes the non-null case of that value, and a set without
+     null symbol excludes null; null symbols are removed by conditions such
+     as p != NULL (translate_condition). A symbol that is not a memory region
+     (e.g., "unknown") is not interpreted: no conclusion. *)
   method private regions_implies_safe (invindex: int) (symlist: symbol_t list) =
     match symlist with
     | [] -> None
     | _ ->
        let memregmgr = poq#env#get_variable_manager#memregmgr in
-       let uninterpreted =
-         List.filter (fun s ->
-             (memregmgr#get_memory_region
-                s#getSeqNumber)#is_uninterpreted) symlist in
-       match uninterpreted with
-       | [] ->
-          if List.for_all (fun s ->
-                 (memregmgr#get_memory_region
-                    s#getSeqNumber)#is_not_null) symlist then
-            let deps = DLocal [invindex] in
-            let msg =
-              "all pointed to regions are not null: "
-              ^ (String.concat
-                   ","
-                   (List.map (fun s ->
-                        p2s (memregmgr#get_memory_region s#getSeqNumber)#toPretty)
-                      symlist)) in
-            Some (deps,msg)
-          else
-            let _ = poq#set_diagnostic "some regions pointed to may be NULL" in
-            None
-       | _ ->
-          let _ =
-            poq#set_diagnostic
-              ("encountered uninterpreted regions: "
-               ^ (String.concat
-                    ","
-                    (List.map (fun s ->
-                         p2s (memregmgr#get_memory_region s#getSeqNumber)#toPretty)
-                       uninterpreted))) in
-          None
+       let regions =
+         List.map (fun s ->
+             try
+               Some (memregmgr#get_memory_region s#getSeqNumber)
+             with
+             | CCHUtilities.CCHFailure _ -> None) symlist in
+       if List.exists Option.is_none regions then
+         let _ =
+           poq#set_diagnostic
+             ("encountered symbols that are not memory regions: "
+              ^ (String.concat "," (List.map (fun s -> s#getBaseName) symlist))) in
+         None
+       else
+         let regions = List.filter_map (fun r -> r) regions in
+         let regions_to_string rl =
+           String.concat "," (List.map (fun r -> p2s r#toPretty) rl) in
+         if List.exists (fun r -> r#is_null) regions then
+           let _ =
+             poq#set_diagnostic
+               ("some regions pointed to may be NULL: "
+                ^ (regions_to_string regions)) in
+           None
+         else
+           let deps = DLocal [invindex] in
+           let msg =
+             if List.for_all (fun r -> r#is_not_null) regions then
+               "all pointed to regions are not null: "
+               ^ (regions_to_string regions)
+             else
+               "null has been excluded (no null in pointed-to regions: "
+               ^ (regions_to_string regions)
+               ^ ")" in
+           Some (deps, msg)
 
   method private inv_implies_safe (inv: invariant_int) =
     let r = None in

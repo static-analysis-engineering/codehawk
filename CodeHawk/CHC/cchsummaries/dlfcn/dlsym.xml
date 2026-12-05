@@ -5,7 +5,7 @@
     <parameters>
       <par name="handle" nr="1">
 	<pre>
-	  <deref-read/>
+	  <deref-read-null/>
 	</pre>
       </par>
       <par name="name" nr="2">
