@@ -23,15 +23,15 @@
 	</math>
       </post>
     </postconditions>
-    <sideeffects>
-      <sideeffect>
-	<math>
-	  <apply>
-	    <functional/>
-	  </apply>
-	</math>
-      </sideeffect>
-    </sideeffects>
+    <!-- Analyzer issue #78 (functional summaries): the returned string
+         "shall not be modified by the program, but may be overwritten by a
+         subsequent call to the strerror function" (C11 7.24.6.2p4); glibc
+         (>= 2.32, string/strerror_l.c) frees the previous message buffer
+         and allocates a new one for an unknown error number, so the result
+         of an earlier call may become invalid. Not functional, and not
+         preserves-all-memory. The only parameter is an int: no const or
+         captures. -->
+    <sideeffects/>
   </function-summary>
   <copyright-notice>Copyright 2012-2020, Kestrel Technology LLC, Palo Alto, CA 94304</copyright-notice>  
 </codehawk-summary-file>

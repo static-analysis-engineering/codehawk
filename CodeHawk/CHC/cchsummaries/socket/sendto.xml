@@ -12,7 +12,7 @@
       <pre>
 	<math>
 	  <apply>
-	    <deref-read/>
+	    <deref-read-null/>
 	    <ci>dest_addr</ci>
 	    <apply>
 	      <byte-size/>
@@ -58,7 +58,23 @@
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>message</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>dest_addr</ci>
 	  </apply>
 	</math>
       </sideeffect>

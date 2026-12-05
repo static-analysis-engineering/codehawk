@@ -21,14 +21,31 @@
 	  </apply>
 	</math>
       </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <lt/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </error-post>
     </postconditions>
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
 	  </apply>
 	</math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="none"/>
+            <ci>format</ci>
+          </apply>
+        </math>
       </sideeffect>
     </sideeffects>
   </function-summary>

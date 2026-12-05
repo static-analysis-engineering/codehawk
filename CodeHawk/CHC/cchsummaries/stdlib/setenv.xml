@@ -22,7 +22,16 @@
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <const/>
+	    <ci>envname</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>envval</ci>
 	  </apply>
 	</math>
       </sideeffect>

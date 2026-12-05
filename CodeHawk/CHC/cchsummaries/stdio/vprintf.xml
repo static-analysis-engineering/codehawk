@@ -36,9 +36,26 @@
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
 	  </apply>
 	</math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="none"/>
+            <ci>format</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>ap</ci>
+            <runtime-value/>
+          </apply>
+        </math>
       </sideeffect>
     </sideeffects>
   </function-summary>

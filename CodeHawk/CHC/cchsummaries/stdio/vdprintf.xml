@@ -6,26 +6,53 @@
       <par name="format" nr="2">
 	<pre><deref-read-nt/><format-string/></pre>
       </par>
+      <par name="ap" nr="3"/>
     </parameters>
-    <preconditions>
-      <pre name="no-overlap">
+    <preconditions/>
+    <postconditions>
+      <post>
 	<math>
 	  <apply>
-	    <no-overlap/>
-	    <ci>stream</ci>
-	    <ci>format</ci>
+	    <geq/>
+	    <return/>
+	    <cn>0</cn>
 	  </apply>
 	</math>
-      </pre>
-    </preconditions>
-    <postconditions/>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <lt/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </error-post>
+    </postconditions>
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
 	  </apply>
 	</math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="none"/>
+            <ci>format</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>ap</ci>
+            <runtime-value/>
+          </apply>
+        </math>
       </sideeffect>
     </sideeffects>
   </function-summary>

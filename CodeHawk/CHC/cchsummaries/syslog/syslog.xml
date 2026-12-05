@@ -12,11 +12,36 @@
     </parameters>
     <preconditions/>
     <postconditions/>
+    <!-- Analyzer issue #78 (functional summaries): syslog sends the message
+         to the system logger (and may open the connection to it, as openlog
+         does), an observable side effect not expressible as a memory effect
+         (not modeled, as for printf, write, sendto), so it is not
+         functional. It modifies no object in program memory: %n is excluded
+         by the no-write-conversion obligation of the format string.
+         preserves-all-memory (frees nothing), const(message) (the message
+         is not modified), captures(message, none) (not retained; as for the
+         printf family). -->
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>message</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <captures channels="none"/>
+	    <ci>message</ci>
 	  </apply>
 	</math>
       </sideeffect>

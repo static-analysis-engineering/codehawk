@@ -13,7 +13,7 @@
 	    <deref-read/>
 	    <ci>buf</ci>
 	    <apply>
-	      <index-size/>
+	      <byte-size/>
 	      <ci>nbyte</ci>
 	    </apply>
 	  </apply>
@@ -49,11 +49,35 @@
 	</math>
       </error-post>
     </postconditions>
+    <!-- Analyzer issue #78 (functional summaries): write has an observable
+         side effect (it modifies a file, C11 5.1.2.3p2/p6), not expressible
+         as a memory effect (not modeled, as for sendto and dprintf), so it
+         is not functional. It modifies no object in program memory other
+         than errno: preserves-all-memory (frees nothing) and const(buf)
+         (the buffer is not modified). The data are copied: buf is not
+         retained (captures none). nbyte is a number of bytes (byte-size;
+         was index-size of the void buffer). -->
     <sideeffects>
       <sideeffect>
 	<math>
 	  <apply>
-	    <functional/>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>buf</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <captures channels="none"/>
+	    <ci>buf</ci>
 	  </apply>
 	</math>
       </sideeffect>

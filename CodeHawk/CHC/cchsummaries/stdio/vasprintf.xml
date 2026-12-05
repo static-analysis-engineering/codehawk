@@ -73,6 +73,23 @@
 	  </apply>
 	</math>
       </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="none"/>
+            <ci>fmt</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>ap</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
     </sideeffects>
   </function-summary>
   <copyright-notice>Copyright 2012-2020, Kestrel Technology LLC, Palo Alto, CA 94304</copyright-notice>  
