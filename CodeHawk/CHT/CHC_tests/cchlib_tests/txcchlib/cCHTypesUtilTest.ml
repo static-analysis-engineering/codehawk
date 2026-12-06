@@ -48,7 +48,7 @@ module TS = TCHTestSuite
 
 
 let testname = "cCHTypesUtilTest"
-let lastupdated = "2026-11-15"
+let lastupdated = "2026-12-05"
 
 
 let ub (k: ikind) = (get_safe_upperbound k)#toString
@@ -266,11 +266,115 @@ let test_offsets () =
   end
 
 
+(* which locations a write may change *)
+let test_aliasing () =
+  let n (i: int) = CHNumerical.mkNumerical i in
+  let idx (i: int) (o: offset) =
+    match mk_constant_index_offset (n i) with
+    | Index (e, _) -> Index (e, o)
+    | _ -> A.fail_msg "mk_constant_index_offset" in
+  (* a composite key that is not registered: struct or union unknown *)
+  let fld (f: string) (o: offset) = Field ((f, 9999), o) in
+  let varidx (o: offset) = Index (Lval (Var ("i", 7), NoOffset), o) in
+  let overlap o1 o2 = string_of_bool (member_offsets_overlap o1 o2) in
+  let tint ik = TInt (ik, []) in
+  let tflt fk = TFloat (fk, []) in
+  let tptr t = TPtr (t, []) in
+  let alias ?(strict=true) t1 t2 = string_of_bool (types_may_alias ~strict t1 t2) in
+  begin
+    TS.new_testsuite (testname ^ "-aliasing") lastupdated;
+
+    TS.add_simple_test
+      ~title:"member-offsets-overlap"
+      (fun () ->
+        begin
+          A.equal_string ~msg:"distinct indices" "false"
+            (overlap (idx 1 NoOffset) (idx 2 NoOffset));
+          A.equal_string ~msg:"same index" "true"
+            (overlap (idx 2 NoOffset) (idx 2 NoOffset));
+          A.equal_string ~msg:"variable index" "true"
+            (overlap (varidx NoOffset) (idx 2 NoOffset));
+          A.equal_string ~msg:"whole object" "true"
+            (overlap NoOffset (idx 2 NoOffset));
+          A.equal_string ~msg:"index vs field" "true"
+            (overlap (idx 0 NoOffset) (fld "f" NoOffset));
+          (* members of a composite that may be a union overlap (unlike
+             offsets_overlap, which treats all distinct fields as disjoint) *)
+          A.equal_string ~msg:"unknown composite members" "true"
+            (overlap (fld "f" NoOffset) (fld "g" NoOffset));
+          A.equal_string ~msg:"offsets_overlap distinct fields" "false"
+            (string_of_bool (offsets_overlap (fld "f" NoOffset) (fld "g" NoOffset)));
+          A.equal_string ~msg:"same member, distinct indices" "false"
+            (overlap (fld "f" (idx 1 NoOffset)) (fld "f" (idx 2 NoOffset)))
+        end);
+
+    TS.add_simple_test
+      ~title:"strict-offset-prefix"
+      (fun () ->
+        let prefix o1 o2 = string_of_bool (is_strict_offset_prefix o1 o2) in
+        begin
+          (* [0] is the object itself (offset of a memory variable) *)
+          A.equal_string ~msg:"[0] contains .f" "true"
+            (prefix (idx 0 NoOffset) (fld "f" NoOffset));
+          A.equal_string ~msg:"NoOffset contains [2]" "true"
+            (prefix NoOffset (idx 2 NoOffset));
+          A.equal_string ~msg:"[1] contains [1].f" "true"
+            (prefix (idx 1 NoOffset) (idx 1 (fld "f" NoOffset)));
+          A.equal_string ~msg:"not strict" "false"
+            (prefix (fld "f" NoOffset) (fld "f" NoOffset));
+          A.equal_string ~msg:"part does not contain whole" "false"
+            (prefix (fld "f" NoOffset) (idx 0 NoOffset));
+          A.equal_string ~msg:"different index" "false"
+            (prefix (idx 1 NoOffset) (idx 2 (fld "f" NoOffset)));
+          A.equal_string ~msg:"variable index" "false"
+            (prefix (varidx NoOffset) (varidx (fld "f" NoOffset)))
+        end);
+
+    TS.add_simple_test
+      ~title:"types-may-alias"
+      (fun () ->
+        begin
+          (* C11 6.5p7: compatible type, signed/unsigned variant *)
+          A.equal_string ~msg:"int/int" "true" (alias (tint IInt) (tint IInt));
+          A.equal_string ~msg:"int/unsigned" "true" (alias (tint IInt) (tint IUInt));
+          A.equal_string ~msg:"long/unsigned long" "true" (alias (tint ILong) (tint IULong));
+          A.equal_string ~msg:"int/long" "false" (alias (tint IInt) (tint ILong));
+          A.equal_string ~msg:"short/int" "false" (alias (tint IShort) (tint IInt));
+          (* character types alias everything *)
+          A.equal_string ~msg:"char/int" "true" (alias (tint IChar) (tint IInt));
+          A.equal_string ~msg:"float/unsigned char" "true" (alias (tflt FFloat) (tint IUChar));
+          A.equal_string ~msg:"signed char/pointer" "true" (alias (tint ISChar) (tptr (tint IInt)));
+          (* distinct kinds *)
+          A.equal_string ~msg:"int/float" "false" (alias (tint IInt) (tflt FFloat));
+          A.equal_string ~msg:"float/double" "false" (alias (tflt FFloat) (tflt FDouble));
+          A.equal_string ~msg:"double/double" "true" (alias (tflt FDouble) (tflt FDouble));
+          A.equal_string ~msg:"int/pointer" "false" (alias (tint IInt) (tptr (tint IInt)));
+          A.equal_string ~msg:"float/pointer" "false" (alias (tflt FFloat) (tptr (tint IInt)));
+          (* all pointer types are considered compatible *)
+          A.equal_string ~msg:"int*/float*" "true"
+            (alias (tptr (tint IInt)) (tptr (tflt FFloat)));
+          (* aggregates, void: anything *)
+          A.equal_string ~msg:"struct/int" "true" (alias (TComp (9999, [])) (tint IInt));
+          A.equal_string ~msg:"array/float" "true"
+            (alias (TArray (tint IInt, None, [])) (tflt FFloat));
+          A.equal_string ~msg:"void/int" "true" (alias (TVoid []) (tint IInt));
+          (* no strict aliasing: everything *)
+          A.equal_string ~msg:"int/float non-strict" "true"
+            (alias ~strict:false (tint IInt) (tflt FFloat));
+          A.equal_string ~msg:"int/pointer non-strict" "true"
+            (alias ~strict:false (tint IInt) (tptr (tint IInt)))
+        end);
+
+    TS.launch_tests ()
+  end
+
+
 let () =
   begin
     TS.new_testfile testname lastupdated;
     test_machine_model ();
     test_integer_constants ();
     test_offsets ();
+    test_aliasing ();
     TS.exit_file ()
   end
