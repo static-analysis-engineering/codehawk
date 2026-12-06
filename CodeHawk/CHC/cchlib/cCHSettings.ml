@@ -53,6 +53,7 @@ object
      bounds (unsound if too wide), so no default value is safe. *)
   val mutable wordsize = None
   val mutable use_unreachability = false
+  val mutable strict_aliasing = true
   val mutable analysis_level = ImplementationDefinedBehavior
   val mutable analysis_kind = UndefinedBehaviorAnalysis
 
@@ -98,6 +99,10 @@ object
                 STR " (expected 16, 32, or 64)"]))
 
   method set_use_unreachability = use_unreachability <- true
+
+  method set_strict_aliasing (b: bool) = strict_aliasing <- b
+
+  method strict_aliasing = strict_aliasing
 
   method get_wordsize =
     match wordsize with

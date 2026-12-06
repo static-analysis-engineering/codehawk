@@ -224,7 +224,8 @@ let process_function gspecs fname =
 	          let invariants = gspec.ig_analysis env sys semantics in
                   begin
 	            gspec.ig_invariant_extractor env invio invariants;
-                    record_postconditions fname env invio;
+                    record_postconditions fundec env invio;
+                    record_preserved_values fundec env invio;
                     pr_timing [
                         STR cfilename; STR ":"; STR fname;
                         STR ": Finished analyzing with domain ";
@@ -309,6 +310,7 @@ let process_function gspecs fname =
         check_proof_obligations env fnApi invio proofObligations;
         log_info "checked proof obligations [%s:%d]" __FILE__ __LINE__;
         record_capture_guarantees fundec proofObligations;
+        record_functional_guarantee fundec;
         save_invs fname invio;
         save_vars fname varmgr;
         save_analysis_digests fname;
@@ -316,9 +318,14 @@ let process_function gspecs fname =
         Ok (save_api fname)
       end
     else
-      Ok (pr_timing [
-              STR cfilename; STR ":"; STR fname;
-              STR ": Skip analysis; analysis is not active"])
+      begin
+        (* syntactic: also for a function without open proof obligations *)
+        record_functional_guarantee fundec;
+        save_api fname;
+        Ok (pr_timing [
+                STR cfilename; STR ":"; STR fname;
+                STR ": Skip analysis; analysis is not active"])
+      end
     else
       Ok (pr_timing [
               STR cfilename; STR ":"; STR fname;

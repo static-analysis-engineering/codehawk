@@ -975,4 +975,15 @@ class type system_settings_int =
     method set_use_unreachability: unit
     method use_unreachability: bool
 
+    (** Strict aliasing (default true): the analysis relies on the
+        effective-type rule of C11 6.5p7 (an object is accessed only through
+        an lvalue of a compatible type, its signed/unsigned variant, or a
+        character type), so that a write through memory changes only the
+        locations that may alias it and have a compatible type. With
+        strict aliasing off (option -no-strict-aliasing, for code compiled
+        with -fno-strict-aliasing) a write may change any location that may
+        alias it, regardless of type. *)
+    method set_strict_aliasing: bool -> unit
+    method strict_aliasing: bool
+
   end
