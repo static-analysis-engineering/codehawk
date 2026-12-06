@@ -1,9 +1,9 @@
 (* =============================================================================
-   CodeHawk C Analyzer 
+   CodeHawk C Analyzer
    Author: Henny Sipma
    ------------------------------------------------------------------------------
    The MIT License (MIT)
- 
+
    Copyright (c) 2024-2026  Aarno Labs LLC
 
    Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -12,10 +12,10 @@
    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
    copies of the Software, and to permit persons to whom the Software is
    furnished to do so, subject to the following conditions:
- 
+
    The above copyright notice and this permission notice shall be included in all
    copies or substantial portions of the Software.
-  
+
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -32,7 +32,63 @@ open CHTimingLog
 open CCHBasicTypes
 open CCHLibTypes
 open CCHTypesToPretty
-   
+
+
+(* Terms in the argument of __chkc_post__ (a C expression, parsed by CIL):
+   chkc_arg(i)          the value of argument i (1-based)
+   chkc_return          the return value
+   integer constant     the constant (enumeration constants are folded by CIL)
+   *t, ( *t).f, t->f     the value of the object addressed by t, or a struct
+                        field of it (fields may be nested)
+   t1 + t2, t1 - t2, t1 * t2
+   f(t1, .., tn)        the value returned by function f for the values of the
+                        terms (CallValue; well-formed only for a const
+                        function: checked where the term is used) *)
+let rec attrparam_to_s_term (p: attrparam): s_term_t option =
+  let num (i: int) = NumConstant (CHNumerical.mkNumerical i) in
+  match p with
+  | ACons ("chkc_arg", [AInt i]) when i >= 1 ->
+     Some (ArgValue (ParFormal i, ArgNoOffset))
+  | ACons ("chkc_return", []) -> Some ReturnValue
+  | AInt i -> Some (num i)
+  | AUnOp (Neg, AInt i) -> Some (num (-i))
+  | AStar t ->
+     Option.map (fun t -> ArgAddressedValue (t, ArgNoOffset)) (attrparam_to_s_term t)
+  | ADot (t, f) ->
+     (* the field offsets of an addressed value, outermost last *)
+     let rec fields (q: attrparam) (acc: string list) =
+       match q with
+       | ADot (q1, g) -> fields q1 (g :: acc)
+       | AStar base -> Some (base, acc)
+       | _ -> None in
+     (match fields t [f] with
+      | Some (base, fl) ->
+         let soff =
+           List.fold_right (fun g o -> ArgFieldOffset (g, o)) fl ArgNoOffset in
+         Option.map (fun b -> ArgAddressedValue (b, soff)) (attrparam_to_s_term base)
+      | None -> None)
+  | ABinOp ((PlusA | MinusA | Mult) as op, a1, a2) ->
+     (match (attrparam_to_s_term a1, attrparam_to_s_term a2) with
+      | (Some t1, Some t2) -> Some (ArithmeticExpr (op, t1, t2))
+      | _ -> None)
+  | ACons (f, args) when f <> "chkc_arg" && f <> "chkc_return" ->
+     let terms = List.map attrparam_to_s_term args in
+     if List.for_all Option.is_some terms then
+       Some (CallValue (f, List.map Option.get terms))
+     else
+       None
+  | _ -> None
+
+
+(* The predicate of __chkc_post__: a comparison of two terms. *)
+let attrparam_to_xpredicate (p: attrparam): xpredicate_t option =
+  match p with
+  | ABinOp ((Lt | Le | Gt | Ge | Eq | Ne) as op, a1, a2) ->
+     (match (attrparam_to_s_term a1, attrparam_to_s_term a2) with
+      | (Some t1, Some t2) -> Some (XRelationalExpr (op, t1, t2))
+      | _ -> None)
+  | _ -> None
+
 
 let convert_attribute_to_function_conditions
       (name: string)
@@ -69,13 +125,14 @@ let convert_attribute_to_function_conditions
                __FILE__ __LINE__;
              ([], [])
            end) in
-       
+
      (pre, [], side)
 
-  (* GCC const (renamed aconst by CIL) and pure: the function modifies
-     nothing, a memory effect (issue #78); not a postcondition. *)
+  (* GCC const (renamed aconst by CIL): the function modifies nothing, a
+     memory effect, not a postcondition; and its return value depends only
+     on the values of its arguments (XConstFunction). *)
   | Attr ("aconst", []) ->
-     ([], [], [XFunctional])
+     ([], [], [XFunctional; XConstFunction])
 
   | Attr (("format" | "chkc_format"), attrparams) ->
      let pre =
@@ -232,7 +289,22 @@ let convert_attribute_to_function_conditions
                 acc
               end) [] attrparams in
      ([], [], se)
-          
+
+  (* postcondition: a comparison of terms (see attrparam_to_s_term); with an
+     error discriminator (chkc_error_returns_* ) it holds in the success
+     outcome only *)
+  | Attr ("chkc_post", [p]) ->
+     (match attrparam_to_xpredicate p with
+      | Some post -> ([], [post], [])
+      | None ->
+         begin
+           log_info
+             ("attribute conversion for %s: postcondition %s not recognized "
+              ^^ "(excluded) [%s:%d]")
+             name (attrparam_to_string p) __FILE__ __LINE__;
+           ([], [], [])
+         end)
+
   | _ -> ([], [], [])
 
 
@@ -398,4 +470,3 @@ let attribute_update_globalvar_contract
        gvarc#get_name
        (List.length attrparams)
        __FILE__ __LINE__
-              
