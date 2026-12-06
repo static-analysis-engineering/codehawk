@@ -56,6 +56,30 @@ val ptr_upper_bound_min_indices: int * int
     initialized-range (fixed indices 1, 2). *)
 val initialized_range_min_indices: int * int
 
+(** A call term f(t1, .., tk) of a postcondition (CallValue; well-formed
+    for a const function f only) is represented in proof obligation
+    expressions as the constant application [CnApp (call_term_name f, ..)].
+    [call_term_function name] is [Some f] for [name = call_term_name f]. *)
+val call_term_name: string -> string
+
+val call_term_function: string -> string option
+
+(** Argument indices of the components of a value constraint
+    [e_err || (e1 op e2)], with [e_err] the comparison [r op' c] of the return
+    value [r] that characterizes the error outcome of a postcondition that
+    holds in the success outcome only (see
+    {!contract_postcondition_to_po_predicate}), or of a value constraint
+    [e1 op f(a1, .., ak)] with a call term: [r] at
+    [value_constraint_return_index], [e1] at [value_constraint_lhs_index],
+    and [e2], or the arguments [a1, .., ak] of the call term, at
+    [value_constraint_rhs_index] and following. They get their own check
+    variables. *)
+val value_constraint_return_index: int
+
+val value_constraint_lhs_index: int
+
+val value_constraint_rhs_index: int
+
 (** [is_ntp_successor e b] is true if [b] is ntp(e) + 1 (modulo casts), the
     number of bytes of [e] up to and including its null terminator. *)
 val is_ntp_successor: exp -> exp -> bool
@@ -94,5 +118,23 @@ val sterm_to_exp:
 val xpredicate_to_po_predicate:
   ?returnexp:exp option
   -> cfundeclarations_int
+  -> xpredicate_t
+  -> po_predicate_t traceresult
+
+
+(** [contract_postcondition_to_po_predicate ~returnexp fdecls errorposts p]
+    is the predicate to be checked at a return site with returned expression
+    [returnexp] for the contract postcondition [p] of a function with error
+    postconditions [errorposts] (the error discriminator). A postcondition
+    [( *arg_n).f op t] holds in the success outcome only (as it is applied at
+    call sites, see CCHCallTranslator): with a single discriminator
+    [return op' c], it is [value-constraint((r op' c) || (( *arg_n).f op t))]
+    for the returned expression [r]. Otherwise as
+    {!xpredicate_to_po_predicate} (the postcondition is required at every
+    return, which is stronger). *)
+val contract_postcondition_to_po_predicate:
+  ?returnexp:exp option
+  -> cfundeclarations_int
+  -> xpredicate_t list
   -> xpredicate_t
   -> po_predicate_t traceresult

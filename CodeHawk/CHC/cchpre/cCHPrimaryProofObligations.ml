@@ -2155,7 +2155,11 @@ and create_po_return
                    ~msg:fname
                    __FILE__ __LINE__
                    ((p2s (xpredicate_to_pretty post)) :: err))
-               (xpredicate_to_po_predicate ~returnexp:e env post))
+               (contract_postcondition_to_po_predicate
+                  ~returnexp:e env
+                  (file_contract#get_function_contract fname)
+                  #get_error_postconditions
+                  post))
         (file_contract#get_function_contract fname)#get_postconditions in
   match e with
   | Some x ->
