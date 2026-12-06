@@ -292,6 +292,93 @@ let rec offsets_overlap (o1: offset) (o2: offset): bool =
   | _ -> true
 
 
+(* Same object, offsets o1 and o2 (same type of the object): the locations
+   are disjoint only if they select different members of a struct
+   (C11 6.7.2.1p15) or different integer-constant indices; members of a union
+   overlap (6.7.2.1p16); other combinations (variable index, index vs field,
+   unknown composite) are considered overlapping. *)
+let rec member_offsets_overlap (o1: offset) (o2: offset): bool =
+  match (o1, o2) with
+  | (NoOffset, _) | (_, NoOffset) -> true
+  | (Field ((f1, k1), r1), Field ((f2, k2), r2)) when k1 = k2 ->
+     if f1 = f2 then
+       member_offsets_overlap r1 r2
+     else
+       (try not (fenv#get_comp k1).cstruct with _ -> true)
+  | (Index (e1, r1), Index (e2, r2)) ->
+     (match (integer_index_value e1, integer_index_value e2) with
+      | (Some n1, Some n2) -> n1#equal n2 && member_offsets_overlap r1 r2
+      | _ -> true)
+  | _ -> true
+
+
+(* true if [o1] is a strict prefix of [o2] (the location at [o1] contains the
+   location at [o2]); index 0 of a memory variable is the object itself
+   (NoOffset). *)
+let is_strict_offset_prefix (o1: offset) (o2: offset): bool =
+  let norm o =
+    match o with
+    | Index (e, NoOffset)
+         when (match integer_index_value e with
+               | Some n -> n#equal numerical_zero
+               | None -> false) -> NoOffset
+    | _ -> o in
+  let rec aux o1 o2 =
+    match (o1, o2) with
+    | (NoOffset, NoOffset) -> false
+    | (NoOffset, _) -> true
+    | (Field ((f1, k1), r1), Field ((f2, k2), r2)) ->
+       f1 = f2 && k1 = k2 && aux r1 r2
+    | (Index (e1, r1), Index (e2, r2)) ->
+       (match (integer_index_value e1, integer_index_value e2) with
+        | (Some n1, Some n2) -> n1#equal n2 && aux r1 r2
+        | _ -> false)
+    | _ -> false in
+  aux (norm o1) o2
+
+
+(* Effective-type rule, C11 6.5p7: an object may be accessed through an lvalue
+   of a type compatible with its effective type (6.2.7; qualifiers ignored),
+   the signed or unsigned variant of it, an aggregate or union type that
+   contains it, or a character type. Integer types are compared by their
+   unsigned variant (an enumerated type by its compatible integer type,
+   6.7.2.2p4); all pointer types are considered compatible (pointers to
+   compatible or void types may be converted, and the analysis does not
+   track the pointed-to types of pointer values); aggregates, unions, void
+   and other types are compatible with everything. *)
+let types_may_alias ~(strict: bool) (t1: typ) (t2: typ): bool =
+  let unsigned_kind (ik: ikind) =
+    match ik with
+    | IChar | ISChar | IUChar -> IUChar
+    | IShort | IUShort -> IUShort
+    | IInt | IUInt -> IUInt
+    | ILong | IULong -> IULong
+    | ILongLong | IULongLong -> IULongLong
+    | IInt128 | IUInt128 -> IUInt128
+    | IBool -> IBool in
+  let kind (t: typ) =
+    match t with
+    | TInt (ik, _) -> `Int ik
+    | TEnum _ ->
+       (match integer_kind_of_type t with Some ik -> `Int ik | None -> `Other)
+    | TFloat (fk, _) -> `Float fk
+    | TPtr _ -> `Ptr
+    | _ -> `Other in
+  (not strict)
+  || (try
+        let k1 = kind (fenv#get_type_unrolled t1) in
+        let k2 = kind (fenv#get_type_unrolled t2) in
+        match (k1, k2) with
+        | (`Other, _) | (_, `Other) -> true
+        | (`Int ik, _) when unsigned_kind ik = IUChar -> true
+        | (_, `Int ik) when unsigned_kind ik = IUChar -> true
+        | (`Int ik1, `Int ik2) -> unsigned_kind ik1 = unsigned_kind ik2
+        | (`Float fk1, `Float fk2) -> fk1 = fk2
+        | (`Ptr, `Ptr) -> true
+        | _ -> false
+      with _ -> true)
+
+
 let rec is_constant_string (e:exp) =
   match e with
   | Const (CStr _) -> true

@@ -362,6 +362,7 @@ object(self)
   val mutable current_stmt_id: int = 0
   val mutable return_var: varinfo option = None
   val return_contexts = new ProgramContextCollections.set_t
+  val exit_contexts = new ProgramContextCollections.set_t
 
   val vmgr = varmgr
   val memregmgr = varmgr#memregmgr
@@ -443,6 +444,10 @@ object(self)
 
   method get_return_contexts = return_contexts#toList
 
+  method add_exit_context (c: program_context_int) = exit_contexts#add c
+
+  method get_exit_contexts = exit_contexts#toList
+
   method mk_memory_variable (memrefindex:int) (offset:offset) (vt:variable_type_t) =
     (* For a memory variable NoOffset and IndexOffset 0 are semantically equivalent.
        To ensure that only a single variable is created for the two different
@@ -516,7 +521,11 @@ object(self)
            (vinfo:varinfo) (offset:offset) (ttyp:typ) (vt:variable_type_t) =
     let cVar = vmgr#mk_local_variable vinfo NoOffset in
     let chifvar = self#add_chifvar cVar vt in
-    let vInit = self#mk_initial_value chifvar vinfo.vtype vt in
+    (* the initial value of the parameter is the one of register_formal
+       (unrolled type); a different type gives a different variable *)
+    let vInit =
+      self#mk_initial_value
+        chifvar (file_environment#get_type_unrolled vinfo.vtype) vt in
     let memref = self#mk_external_reference vInit ttyp in
     let chifmemvar = self#mk_memory_variable memref#index offset vt in
     let chifmemvarinit = self#mk_initial_value chifmemvar ttyp vt in
@@ -539,7 +548,9 @@ object(self)
            (vinfo: varinfo) (ttyp: typ) (size: int) (vt: variable_type_t) =
     let cVar = vmgr#mk_local_variable vinfo NoOffset in
     let chifvar = self#add_chifvar cVar vt in
-    let vInit = self#mk_initial_value chifvar vinfo.vtype vt in
+    let vInit =
+      self#mk_initial_value
+        chifvar (file_environment#get_type_unrolled vinfo.vtype) vt in
     List.init size (fun i ->
         let offset = mk_constant_index_offset (mkNumerical i) in
         let nullattr =
@@ -575,13 +586,31 @@ object(self)
     try
       let cVar = vmgr#mk_local_variable vinfo NoOffset in
       let chifvar = self#add_chifvar cVar vt in
-      let vInit = self#mk_initial_value chifvar vinfo.vtype vt in
+      (* ttyp is the unrolled type of the parameter: the initial value is the
+         one of register_formal *)
+      let vInit = self#mk_initial_value chifvar ttyp vt in
       let cinfo = fenv#get_comp ckey in
+      (* The memory reference must be the one of the parameter's memory
+         address (register_formal): same base, pointed-to type, and null
+         attribute; a different reference (e.g., with the pointer type
+         itself) gives memory variables that are never read, and the field
+         values read through the parameter (p->f) have no initial value. *)
+      let tgttype =
+        match ttyp with
+        | TPtr (t, _) -> t
+        | _ ->
+           raise
+             (CCHFailure
+                (LBLOCK [
+                     STR "mk_struct_par_deref: not a pointer type: ";
+                     typ_to_pretty ttyp])) in
+      let nullattr =
+        if self#get_functionname = "main" then NotNull else CanBeNull in
       List.map (fun field ->
           let fuse = (field.fname,ckey) in
           let offset = Field (fuse,NoOffset) in
-          let memref = vmgr#memrefmgr#mk_external_reference
-                         vInit vinfo.vtype in
+          let memref =
+            vmgr#memrefmgr#mk_external_reference ~nullattr vInit tgttype in
           let chifmemvar = self#mk_memory_variable memref#index offset vt in
           let memvarInit = self#mk_initial_value chifmemvar field.ftype vt in
           (chifmemvar, memvarInit)) cinfo.cfields
@@ -1031,6 +1060,105 @@ object(self)
       @ self#get_memory_variables
     else
       self#get_memory_variables
+
+  method get_alias_variables ?(lvaltype: typ option) (v: variable_t) =
+    let strict = CCHSettings.system_settings#strict_aliasing in
+    (* the object a location belongs to *)
+    let region (x: variable_t) =
+      if self#is_memory_variable x then
+        let (memref, offset) = self#get_memory_variable x in
+        match memref#get_base with
+        | CBaseVar (bv, _) ->
+           Some (`External (Some bv#getName#getSeqNumber), Some memref#index, offset)
+        | CUninterpreted _ -> Some (`External None, Some memref#index, offset)
+        | CGlobalAddress gv ->
+           let (vinfo, _) = self#get_global_variable gv in
+           Some (`Global vinfo, Some memref#index, offset)
+        | CStackAddress lv ->
+           let (vinfo, _) = self#get_local_variable lv in
+           Some (`Local vinfo, Some memref#index, offset)
+        | CNull _ | CStringLiteral _ -> None
+      else if self#is_global_variable x then
+        let (vinfo, offset) = self#get_global_variable x in
+        Some (`Global vinfo, None, offset)
+      else if self#is_local_variable x then
+        let (vinfo, offset) = self#get_local_variable x in
+        Some (`Local vinfo, None, offset)
+      else
+        None in
+    let addressable (r: [> `External of int option | `Global of varinfo | `Local of varinfo ]) =
+      match r with
+      | `External _ -> true
+      | `Global vinfo -> vinfo.vaddrof || vinfo.vstorage <> Static
+      | `Local vinfo -> List.mem vinfo.vid escaped_locals
+      | _ -> false in
+    let same_object r1 r2 =
+      match (r1, r2) with
+      | (`External (Some b1), `External (Some b2)) -> b1 = b2
+      | (`Global v1, `Global v2) | (`Local v1, `Local v2) -> v1.vid = v2.vid
+      | _ -> false in
+    let vartype (x: variable_t) =
+      try Some (self#get_variable_type x) with _ -> None in
+    let types_alias x y =
+      let tx = match lvaltype with Some t -> Some t | None -> vartype x in
+      match (tx, vartype y) with
+      | (Some t1, Some t2) -> types_may_alias ~strict t1 t2
+      | _ -> true in
+    match (try region v with _ -> None) with
+    | None -> []
+    | Some (r, mr, off) ->
+       let candidates =
+         self#get_variables_filtered (fun k ->
+             (vmgr#is_memory_variable k
+              || ((vmgr#is_global_variable k || vmgr#is_local_variable k)
+                  && not (vmgr#is_check_variable k)))
+             && k <> self#get_seqnr v) in
+       List.filter (fun x ->
+           match (try region x with _ -> None) with
+           | None -> false
+           | Some (rx, mrx, offx) ->
+              if same_object r rx && mr = mrx then
+                (* same object, same view: union members and non-constant
+                   indices; distinct struct members do not overlap. A
+                   variable for an aggregate that contains the written
+                   location (a strict prefix of its offset) is not changed:
+                   a store to a member leaves the other bytes of the
+                   aggregate as they are (the padding bytes, C11 6.2.6.1p6,
+                   are accounted for by the initialized-range checker). A
+                   write to an aggregate does change its parts. *)
+                member_offsets_overlap off offx
+                && not (is_strict_offset_prefix offx off
+                        && (match vartype x with
+                            | Some t ->
+                               (match fenv#get_type_unrolled t with
+                                | TComp _ | TArray _ -> true
+                                | _ -> false)
+                            | None -> false))
+              else if same_object r rx then
+                (* same object, different view (a memory reference of a
+                   different type, a cast) *)
+                types_alias v x
+              else
+                (match (r, rx) with
+                 | (`External _, _) -> addressable rx
+                 | (_, `External _) -> addressable r
+                 | _ -> false)
+                && types_alias v x) candidates
+
+  method get_unknown_write_variables =
+    let addressable_program_variable (k: int) =
+      (not (vmgr#is_check_variable k))
+      && (if vmgr#is_global_variable k then
+            let (vinfo, _) = vmgr#get_global_variable k in
+            vinfo.vaddrof || vinfo.vstorage <> Static
+          else if vmgr#is_local_variable k then
+            let (vinfo, _) = vmgr#get_local_variable k in
+            List.mem vinfo.vid escaped_locals
+          else
+            false) in
+    self#get_variables_filtered (fun k ->
+        vmgr#is_memory_variable k
+        || (try addressable_program_variable k with _ -> false))
 
   method get_global_state_variables =
     let globalvars =
