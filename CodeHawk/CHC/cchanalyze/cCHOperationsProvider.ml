@@ -281,6 +281,11 @@ object (self)
       make_c_cmd (OPERATION {op_name = new symbol_t name; op_args = args}) in
     [assign; op]
 
+  method get_exit_operation (context: program_context_int) =
+    let name = self#mk_invariant_label context in
+    let op = make_c_cmd (OPERATION {op_name = new symbol_t name; op_args = []}) in
+    [make_transaction (new symbol_t "exit-values") false [op]]
+
   method private mk_invariant_label context =
     let _ = count <- count + 1 in
     let ictxt = ccontexts#index_context context in

@@ -111,3 +111,51 @@ let record_capture_guarantees
                fApi#add_sideeffect_guarantee g
              end
           | None -> ()) params
+
+
+(* A function is write-free if it modifies no object that outlives its
+   execution: every assignment is to a local variable or formal whose address
+   is not taken, and it contains no call, no inline assembly, and no
+   (MSVC) try statements. The check is syntactic and conservative; it does not
+   depend on any invariant, so it is not affected by aliasing between the
+   memory reachable from different pointers. *)
+let is_write_free (fundec: fundec): bool =
+  let localvids =
+    List.filter_map (fun (v: varinfo) ->
+        if v.vaddrof || v.vglob then None else Some v.vid)
+      (fundec.sdecls#get_formals @ fundec.sdecls#get_locals) in
+  let instr_ok (i: instr) =
+    match i with
+    | Set ((Var (_, vid), _), _, _) -> List.mem vid localvids
+    | Set _ -> false
+    | Call _ | Asm _ -> false
+    | VarDecl _ -> true in
+  let rec block_ok (b: block) = List.for_all stmt_ok b.bstmts
+  and stmt_ok (s: stmt) =
+    match s.skind with
+    | Instr l -> List.for_all instr_ok l
+    | Return _ | Goto _ | ComputedGoto _ | Break _ | Continue _ -> true
+    | If (_, b1, b2, _) -> block_ok b1 && block_ok b2
+    | Switch (_, b, _, _) | Loop (b, _, _, _) | Block b -> block_ok b
+    | TryFinally _ | TryExcept _ -> false in
+  block_ok fundec.sbody
+
+
+(* XFunctional (modifies nothing) for a write-free function that is not
+   exported (its callers use its declared side effects). *)
+let record_functional_guarantee (fundec: fundec) =
+  let fname = fundec.svar.vname in
+  if file_contract#is_exported_function fname then
+    ()
+  else if is_write_free fundec then
+    let fApi = proof_scaffolding#get_function_api fname in
+    begin
+      log_diagnostics_result
+        ~tag:"record_functional_guarantee"
+        ~msg:fname
+        __FILE__ __LINE__
+        ["write-free: functional"];
+      fApi#add_sideeffect_guarantee XFunctional
+    end
+  else
+    ()

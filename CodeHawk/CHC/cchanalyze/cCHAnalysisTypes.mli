@@ -190,6 +190,12 @@ object
 
   method add_return_context: program_context_int -> unit
 
+  (** [add_exit_context c] records the context of a return statement, with
+      or without a return value (CIL ends every function with a return
+      statement); the invariants at these contexts describe the state at
+      the exit of the function. *)
+  method add_exit_context: program_context_int -> unit
+
   method register_formals:
            varinfo list
            -> variable_type_t
@@ -207,6 +213,9 @@ object
 
   method get_return_var: variable_t
   method get_return_contexts: program_context_int list
+
+  (** contexts of all return statements (see {!add_exit_context}) *)
+  method get_exit_contexts: program_context_int list
   method get_memory_variables: variable_t list
   method get_memory_variables_with_base: variable_t -> variable_t list
 
@@ -219,6 +228,37 @@ object
       accessed through a pointer after array-to-pointer conversion). Offsets
       overlap unless they select different fields of the same struct. *)
   method get_variables_with_same_base: variable_t -> variable_t list
+
+  (** [get_alias_variables v] returns the variables, other than [v], whose
+      value a write to the location denoted by [v] (a memory variable or a
+      program variable) may change. Two locations may alias if
+      - they are in the same object (same memory reference, or the same C
+        variable) at offsets that may overlap (members of a union, or a
+        non-constant index; {!CCHTypesUtil.member_offsets_overlap}), or
+      - they are in different objects, one of which is reached through an
+        external base (a pointer parameter, a pointer loaded from memory or
+        returned by a call, or an uninterpreted base) and the other is also
+        reached through an external base (including through a different
+        memory reference with the same base), or is a global variable whose
+        address may be taken (not static, or its address is taken in this
+        file), or is a local variable whose address escapes; and
+      - (for different objects or memory references) their types may alias
+        under the effective-type rule (C11 6.5p7), unless strict aliasing is
+        off ({!CCHTypesUtil.types_may_alias}).
+      Distinct globals, non-escaped locals, string literals, and null bases do
+      not alias. A variable for an aggregate that contains the location of
+      [v] in the same view is not included (a store to a member does not
+      change the other bytes).
+      [lvaltype] is the type of the lvalue of the write (default: the type of
+      [v]); a write by a callee (memset, memcpy, read, ...) accesses the
+      object as characters and is passed a character type. *)
+  method get_alias_variables: ?lvaltype:typ -> variable_t -> variable_t list
+
+  (** [get_unknown_write_variables] returns the variables whose value a write
+      through a pointer with an unknown value may change: all memory
+      variables, and the program variables of globals whose address may be
+      taken (not static) and of escaped locals. *)
+  method get_unknown_write_variables: variable_t list
 
   (** [get_global_state_variables] returns all variables that represent (parts
       of) global variables: the global program variables and the memory
@@ -410,6 +450,10 @@ class type operations_provider_int =
 object
   method get_cmd_operations: program_context_int -> cmd_t list
   method get_return_operation: program_context_int -> exp -> cmd_t list
+
+  (** [get_exit_operation context] is an operation that records the
+      invariants at a return statement without a value *)
+  method get_exit_operation: program_context_int -> cmd_t list
   method get_c_cmd_operations: program_context_int -> c_cmd_t list
 end
 

@@ -128,6 +128,60 @@ let extract_external_value_pairs
 	    aux (v::d) tl
 	  end in
       aux [] programVars) constraintSets in
+  (* Equalities between fixed values (f = g), implied by the constraints
+     with all program variables projected out (e.g., frVar = memvar and
+     memvar = m#init give frVar = m#init). A symbolic expression for a
+     program variable is expressed in one fixed value of its equivalence
+     class (the one chosen by the normal form of the domain); the facts in
+     terms of the other members of the class are implied as well, and are
+     needed by checkers that look for a particular kind of fixed value
+     (e.g., the initial value of a parameter dereference for delegation to
+     the api, when the normal form chose a function return value). *)
+  let fixedEqualities: (variable_t * variable_t) list =
+    List.concat_map (fun cs ->
+        match project_out cs programVars with
+        | Some c ->
+           List.fold_left (fun acc (k: numerical_constraint_t) ->
+               match k#getFactors with
+               | [f1; f2]
+                    when k#getKind = LINEAR_EQ
+                         && k#getConstant#equal numerical_zero
+                         && is_fixed_value f1#getVariable
+                         && is_fixed_value f2#getVariable
+                         && ((k#getCoefficient f1)#add
+                               (k#getCoefficient f2))#equal numerical_zero ->
+                  (f1#getVariable, f2#getVariable) :: acc
+               | _ -> acc) [] c#get_constraints
+        | None -> []) constraintSets in
+  let equal_fixed_values (v: variable_t): variable_t list =
+    (* the members of the equivalence class of v, other than v *)
+    let rec close (cls: variable_t list) =
+      let ext =
+        List.fold_left (fun acc (a, b) ->
+            let add x acc =
+              if List.exists (fun y -> y#equal x) acc then acc else x :: acc in
+            if List.exists (fun y -> y#equal a) acc then add b acc
+            else if List.exists (fun y -> y#equal b) acc then add a acc
+            else acc) cls fixedEqualities in
+      if List.length ext = List.length cls then cls else close ext in
+    List.filter (fun w -> not (w#equal v)) (close [v]) in
+  let add_equivalent_facts
+        (pairs: (variable_t * non_relational_value_t) list) =
+    match fixedEqualities with
+    | [] -> pairs
+    | _ ->
+       List.fold_left (fun acc (pv, f) ->
+           match f with
+           | FSymbolicExpr x ->
+              let variants =
+                List.concat_map (fun fv ->
+                    List.map (fun g ->
+                        substitute_expr
+                          (fun w -> if w#equal fv then XVar g else XVar w) x)
+                      (equal_fixed_values fv))
+                  (variables_in_expr x) in
+              acc @ (List.map (fun y -> (pv, FSymbolicExpr y)) variants)
+           | _ -> acc) pairs pairs in
 
   let make_scalar_exp factors constant =
     match factors with
@@ -298,6 +352,7 @@ let extract_external_value_pairs
 	      | _ -> acc
 	    end
          | _ -> acc) [] newConstraints#get_constraints
+  |> add_equivalent_facts
 
 
 let extract_external_value_facts

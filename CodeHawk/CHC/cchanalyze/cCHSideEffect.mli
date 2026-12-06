@@ -30,11 +30,12 @@
 
     Side effects are distinguished from postconditions (analyzer issue #78):
     a postcondition is a predicate on the state at return; a side effect is
-    a frame condition or a property of the execution. The only side-effect
+    a frame condition or a property of the execution. The side-effect
     guarantees inferred so far are the captures [captures(i, C)] of the
     pointer parameters (analyzer issue #79): a capture that is undone before
     return still counts, so captures is a property of the execution, not of
-    the state at return. The guarantees are recorded in the api of the
+    the state at return; and [functional] (modifies nothing) for a
+    write-free function. The guarantees are recorded in the api of the
     function (side-effect guarantees) and distributed to the call sites in
     its callers by the python front end, as side-effect assumptions. *)
 
@@ -56,3 +57,19 @@ open CCHPreTypes
     declared captures). The guarantees are distributed to the call sites in
     the callers by the python front end, as side-effect assumptions. *)
 val record_capture_guarantees: fundec -> proof_obligation_int list -> unit
+
+
+(** [is_write_free fundec] is true if the function modifies no object that
+    outlives its execution: every assignment is to a local variable or formal
+    whose address is not taken, and it has no calls, no inline assembly, and
+    no try statements. The check is syntactic (conservative) and independent
+    of invariants, hence of aliasing between memory regions. *)
+val is_write_free: fundec -> bool
+
+
+(** [record_functional_guarantee fundec] records [XFunctional] (modifies
+    nothing) as a side-effect guarantee in the api of the function if it is
+    write-free and not exported (an exported function's callers use its
+    declared side effects). Callers skip the abstraction of the objects
+    addressed by the arguments, of the call frame, and of the globals. *)
+val record_functional_guarantee: fundec -> unit

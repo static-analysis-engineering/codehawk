@@ -175,7 +175,8 @@ let process_function gspecs fname =
 	      let invariants = gspec.ig_analysis env sys semantics in
               begin
 	        gspec.ig_invariant_extractor env invio invariants;
-                record_postconditions fname env invio;
+                record_postconditions fundec env invio;
+                record_preserved_values fundec env invio;
                 pr_debug [
                     STR "  ";
                     STR (Printf.sprintf "%8.2f sec"

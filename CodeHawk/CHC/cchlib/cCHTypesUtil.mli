@@ -189,6 +189,28 @@ val offsets_overlap: offset -> offset -> bool
 
 val is_zero_memory_offset: offset -> bool
 
+(** [member_offsets_overlap o1 o2] returns true if the locations at offsets
+    [o1] and [o2] in the same object (of the same type) may overlap: false
+    only if they select different members of a struct (C11 6.7.2.1p15) or
+    different integer-constant indices. Members of a union overlap
+    (6.7.2.1p16), unlike in {!offsets_overlap}. *)
+val member_offsets_overlap: offset -> offset -> bool
+
+(** [is_strict_offset_prefix o1 o2] returns true if [o1] is a strict prefix
+    of [o2], i.e., the location at [o1] contains the location at [o2]
+    ([o1] = [0], a memory variable's offset for the object itself, is
+    treated as NoOffset). Indices must be equal integer constants. *)
+val is_strict_offset_prefix: offset -> offset -> bool
+
+(** [types_may_alias ~strict t1 t2] returns false only if [strict] and the
+    effective-type rule (C11 6.5p7) rules out that an object of type [t1] is
+    accessed through an lvalue of type [t2] (or vice versa): integer types of
+    different width or both non-character, integer vs floating or pointer,
+    floating types of different kinds, floating vs pointer. Character types,
+    aggregates, unions, and other types may alias anything; integer types
+    are compared ignoring signedness; pointer types are all compatible. *)
+val types_may_alias: strict:bool -> typ -> typ -> bool
+
 val is_field_lval_exp: exp -> bool
 
 val exp_has_repeated_field: exp -> bool

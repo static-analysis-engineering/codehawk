@@ -71,6 +71,20 @@ object (self)
   val mutable context = mk_program_context ()
   val mutable location = unknown_location
 
+  (* abstraction of the variables that a write to [v] may change, other
+     than [v] itself (analyzer issue #99) *)
+  method private alias_abstracts (v: variable_t) =
+    match env#get_alias_variables v with
+    | [] -> []
+    | aliases ->
+       let _ =
+         log_diagnostics_result
+           ~tag:"abstract alias variables"
+           ~msg:env#get_functionname
+           __FILE__ __LINE__
+           ((p2s v#toPretty) :: (List.map (fun a -> p2s a#toPretty) aliases)) in
+       [make_c_cmd (ABSTRACT_VARS aliases)]
+
   method translate (ctxt:program_context_int) (loc:location) (lhs:lval) (rhs:exp) =
     let _ =
       log_diagnostics_result
@@ -93,7 +107,7 @@ object (self)
         let (rhsCode,numExp) = xpr2numexpr tmpProvider cstProvider rhsExpr in
         let assign =
 	  if chifVar#isTmp then
-            let memoryvars = env#get_memory_variables in
+            let memoryvars = env#get_unknown_write_variables in
             let _ =
               log_diagnostics_result
                 ~tag:"abstract memory variables"
@@ -103,16 +117,27 @@ object (self)
             CCMD (ABSTRACT_VARS memoryvars)
 	  else if env#has_constant_offset chifVar then
             (* a store into a bit-field keeps the low bits *)
-            (match CCHIntegerSemantics.bitfield_store_correction lhs with
-             | Some c ->
-                make_c_cmd_block
-                  ((make_c_cmd (ASSIGN_NUM (chifVar, numExp)))
-                   :: (CCHIntegerSemantics.correction_code env chifVar c))
-             | None -> make_c_cmd (ASSIGN_NUM (chifVar, numExp)))
+            let store =
+              match CCHIntegerSemantics.bitfield_store_correction lhs with
+              | Some c ->
+                 (make_c_cmd (ASSIGN_NUM (chifVar, numExp)))
+                 :: (CCHIntegerSemantics.correction_code env chifVar c)
+              | None -> [make_c_cmd (ASSIGN_NUM (chifVar, numExp))] in
+            (* the write may also change the locations that may alias the
+               location of chifVar; they are abstracted after the
+               assignment, so that the right-hand side uses their values
+               before the write *)
+            make_c_cmd_block (store @ self#alias_abstracts chifVar)
           else
             (* a write to an element with a non-constant index may change
-               any element of the same variable or memory region *)
-            let memoryvars = env#get_variables_with_same_base chifVar in
+               any element of the same variable or memory region, and the
+               locations that may alias it *)
+            let memoryvars =
+              let samebase = env#get_variables_with_same_base chifVar in
+              samebase
+              @ (List.filter (fun a ->
+                     not (List.exists (fun b -> a#equal b) samebase))
+                   (env#get_alias_variables chifVar)) in
             let _ =
               log_diagnostics_result
                 ~tag:"abstract memory variables"
@@ -289,7 +314,17 @@ object (self)
       | Some (fname,fvid) -> atts @ ["fptr"; fname; string_of_int fvid]
       | _ -> atts in
     let sym = new symbol_t ~atts ("assignedAt#" ^ (string_of_int loc.line)) in
-    [make_c_cmd (ASSIGN_SYM (chifVar, SYM sym))] @ errno_write
+    (* a location that may alias the location of chifVar may or may not
+       have been written *)
+    let aliasassigns =
+      if chifVar#isTmp then
+        []
+      else
+        List.map (fun a ->
+            make_c_branch
+              [[make_c_cmd SKIP]; [make_c_cmd (ASSIGN_SYM (a, SYM sym))]])
+          (env#get_alias_variables chifVar) in
+    [make_c_cmd (ASSIGN_SYM (chifVar, SYM sym))] @ aliasassigns @ errno_write
 
 end
 
@@ -306,16 +341,43 @@ object (self)
     ^ (ctxt#to_string)
     ^ " (line: " ^ (string_of_int loc.line) ^ ")"
 
+  method private is_pointer_variable (v: variable_t) =
+    try is_pointer_type (env#get_variable_type v) with _ -> true
+
+  (* the pointer-typed variables that a write to chifVar may change (#99) *)
+  method private pointer_aliases (v: variable_t) =
+    if v#isTmp then
+      []
+    else
+      List.filter self#is_pointer_variable (env#get_alias_variables v)
+
   method translate
            (context:program_context_int) (loc:location) (lhs:lval) (rhs:exp) =
     let chifVar = exp_translator#translate_lhs context lhs in
     let rhsExpr = exp_translator#translate_exp context rhs in
+    let assign_to (tgt: variable_t) =
+      match rhsExpr with
+      | XConst (SymSet []) -> (make_c_cmd SKIP)
+      | XConst (SymSet [sym]) -> make_c_cmd (ASSIGN_SYM (tgt, SYM sym))
+      | XConst (SymSet lst) ->
+         make_c_branch
+           (List.map (fun s -> [make_c_cmd (ASSIGN_SYM (tgt, SYM s))]) lst)
+      | XVar v -> make_c_cmd (ASSIGN_SYM (tgt, SYM_VAR v))
+      | _ -> make_c_cmd (ASSIGN_SYM (tgt, SYM (new symbol_t "unknown"))) in
+    let abstract_aliases () =
+      match self#pointer_aliases chifVar with
+      | [] -> []
+      | l -> [make_c_cmd (ABSTRACT_VARS l)] in
     let assign =
       if chifVar#isTmp then
         TR.tfold
           ~ok:(fun lvalty ->
             if is_pointer_type lvalty then
-              let ptrvars = env#get_pointer_variables SYM_VAR_TYPE in
+              let ptrvars =
+                (env#get_pointer_variables SYM_VAR_TYPE)
+                @ (List.filter (fun v ->
+                       env#is_memory_variable v && self#is_pointer_variable v)
+                     env#get_unknown_write_variables) in
               let _ =
                 log_diagnostics_result
                   ~tag:"abstract pointer variables"
@@ -346,10 +408,12 @@ object (self)
         TR.tfold
           ~ok:(fun lvalty ->
             if is_pointer_type lvalty then
-              make_c_cmd
-                (ABSTRACT_VARS (env#get_variables_with_same_base chifVar))
+              make_c_cmd_block
+                ((make_c_cmd
+                    (ABSTRACT_VARS (env#get_variables_with_same_base chifVar)))
+                 :: abstract_aliases ())
             else
-              make_c_cmd SKIP)
+              make_c_cmd_block (make_c_cmd SKIP :: abstract_aliases ()))
           ~error:(fun _ ->
             make_c_cmd
               (ABSTRACT_VARS (env#get_variables_with_same_base chifVar)))
@@ -358,16 +422,17 @@ object (self)
         TR.tfold
           ~ok:(fun lvalty ->
             if is_pointer_type lvalty then
-              match rhsExpr with
-              | XConst (SymSet []) -> (make_c_cmd SKIP)
-              | XConst (SymSet [sym]) -> make_c_cmd (ASSIGN_SYM (chifVar, SYM sym))
-              | XConst (SymSet lst) ->
-                 make_c_branch
-                   (List.map (fun s -> [make_c_cmd (ASSIGN_SYM (chifVar, SYM s))]) lst)
-              | XVar v -> make_c_cmd (ASSIGN_SYM (chifVar, SYM_VAR v))
-              | _ -> make_c_cmd (ASSIGN_SYM (chifVar, SYM (new symbol_t "unknown")))
+              (* a pointer-typed location that may alias chifVar may or may
+                 not have been written (#99) *)
+              make_c_cmd_block
+                ((assign_to chifVar)
+                 :: (List.map (fun a ->
+                         make_c_branch [[make_c_cmd SKIP]; [assign_to a]])
+                       (self#pointer_aliases chifVar)))
             else
-              make_c_cmd SKIP)
+              (* a character-typed write (or any write without strict
+                 aliasing) may change a pointer-typed location *)
+              make_c_cmd_block (make_c_cmd SKIP :: abstract_aliases ()))
           ~error:(fun e ->
             begin
               log_diagnostics_result

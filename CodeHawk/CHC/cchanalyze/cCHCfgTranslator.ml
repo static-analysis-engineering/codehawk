@@ -465,13 +465,20 @@ object (self)
        let returnOps = ops_provider#get_return_operation context exp in
        begin
          env#add_return_context context;
+         env#add_exit_context context;
          make_labeled_command
            env#get_current_stmt_id
 	   (ops @ returnOps @ [make_break env#get_function_break_label])
        end
     | _ ->
-       make_labeled_command
-         env#get_current_stmt_id (ops @ [make_break env#get_function_break_label])
+       (* record the invariants at the exit (preserved values) *)
+       let exitOps = ops_provider#get_exit_operation context in
+       begin
+         env#add_exit_context context;
+         make_labeled_command
+           env#get_current_stmt_id
+           (ops @ exitOps @ [make_break env#get_function_break_label])
+       end
 
   method private translate_instr_list (l:instr list) context =
     let stmt_id = env#get_current_stmt_id in

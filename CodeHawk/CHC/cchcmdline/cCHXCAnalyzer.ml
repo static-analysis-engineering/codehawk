@@ -144,6 +144,11 @@ let speclist = [
    "do not filter out functions in files with absolute path names");
   ("-unreachability", Arg.Unit (fun () -> system_settings#set_use_unreachability),
    "use unreachability as a justification for discharging proof obligations");
+  ("-no-strict-aliasing",
+   Arg.Unit (fun () -> system_settings#set_strict_aliasing false),
+   "do not rely on the effective-type rule (C11 6.5p7): a write through memory "
+   ^ "may change any location that may alias it, regardless of its type "
+   ^ "(for code compiled with -fno-strict-aliasing)");
   ("-wordsize", Arg.Int system_settings#set_wordsize,
    "set word size: 16, 32, or 64 (required; must match the parse platform)");
   ("-contractpath", Arg.String system_settings#set_contractpath,
