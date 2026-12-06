@@ -296,9 +296,30 @@ let memory_variables_of_region_sym
    f(p)) is treated likewise. If the addressed object cannot be determined (the
    lhs translates to a temporary) all memory variables are returned; the same
    for the address of a function (a callback may write any memory). A pointer
-   argument with an external target (e.g., a pointer parameter) yields no
-   variables; its memory is covered by the assumptions on external memory. *)
-let arg_written_memory_variables
+   argument with an external target (e.g., a pointer parameter) yields the
+   memory variables with that external base.
+   The result also includes the variables that may alias any of these
+   (env#get_alias_variables): a write through q may change p->f if p and q 
+   may alias. *)
+let rec arg_written_memory_variables
+      (env: c_environment_int)
+      (exp_translator: exp_translator_int)
+      (context: program_context_int)
+      (arg: exp): variable_t list =
+  let region = arg_written_region_variables env exp_translator context arg in
+  (* the callee accesses the object as characters (memset, memcpy, read,
+     ...), which may change an object of any type (C11 6.5p7) *)
+  let chartype = TInt (IUChar, []) in
+  let aliases =
+    List.concat_map (fun v ->
+        if v#isTmp then [] else env#get_alias_variables ~lvaltype:chartype v)
+      region in
+  List.fold_left (fun acc v ->
+      if List.exists (fun w -> w#equal v) acc then acc else acc @ [v])
+    region aliases
+
+
+and arg_written_region_variables
       (env: c_environment_int)
       (exp_translator: exp_translator_int)
       (context: program_context_int)
@@ -312,7 +333,7 @@ let arg_written_memory_variables
     memory_variables_in_region env memref (reachable_region_offset off) in
   let of_object_var (v: variable_t) =
     if v#isTmp then
-      env#get_memory_variables
+      env#get_unknown_write_variables
     else if env#is_memory_variable v then
       region_of_memory_variable v
     else if env#is_memory_address v then
@@ -329,7 +350,7 @@ let arg_written_memory_variables
     | Ok t -> (match fenv#get_type_unrolled t with TFun _ -> true | _ -> false)
     | _ -> false in
   match strip_casts arg with
-  | AddrOf lval when is_function_lval lval -> env#get_memory_variables
+  | AddrOf lval when is_function_lval lval -> env#get_unknown_write_variables
   | AddrOf lval | StartOf lval ->
      of_object_var (exp_translator#translate_lhs context lval)
   | e when is_pointer_typed e ->
@@ -344,8 +365,12 @@ let arg_written_memory_variables
       | XVar v
         | XOp ((XPlus | XMinus), [XVar v; _])
            when env#is_initial_value v || env#is_function_return_value v ->
-         (* external memory: covered by the assumptions on external memory *)
-         []
+         (* external memory: the memory variables with base v *)
+         let seqnr = v#getName#getSeqNumber in
+         List.filter (fun mv ->
+             match (env#get_memory_reference mv)#get_base with
+             | CBaseVar (bv, _) -> bv#getName#getSeqNumber = seqnr
+             | _ -> false) env#get_memory_variables
       | _ ->
          (* Unknown target (e.g., in the first round, before facts on the
             pointer value are available): the pointer may hold the address
@@ -508,9 +533,46 @@ let frame_abstracts
     | Some fname ->
        (match get_function_summary fname with Some _ -> true | None -> false)
     | None -> false in
-  if (summarized_library_call && not (has_function_address_arg env args))
-     || declared_functional env callee context then
+  if declared_functional env callee context then
     []
+  else if summarized_library_call && not (has_function_address_arg env args) then
+    (* The summary lists the effects of the call on the memory it receives,
+       but not on the library's own static storage: the result of an earlier
+       call to localtime, gmtime, ctime, asctime (C11 7.27.3p1), getenv
+       (7.22.4.6p4), strerror (7.24.6.2p4), ... may be overwritten. The
+       memory variables based on a value returned by a summarized library
+       function are abstracted, unless that function returns new memory
+       (malloc, calloc, strdup, ...), which is not shared. *)
+    let returns_new_memory (fname: string) =
+      match get_function_summary fname with
+      | Some fs ->
+         List.exists (fun (p, _) ->
+             match p with
+             | XNewMemory ReturnValue | XHeapAddress ReturnValue
+               | XAllocationBase ReturnValue -> true
+             | _ -> false) fs.fs_postconditions
+      | None -> false in
+    let library_result_memory =
+      List.filter (fun mv ->
+          match (env#get_memory_reference mv)#get_base with
+          | CBaseVar (bv, _) when env#is_function_return_value bv ->
+             (try
+                let callee = (env#get_callvar_callee bv).vname in
+                Option.is_some (get_function_summary callee)
+                && not (returns_new_memory callee)
+              with _ -> true)
+          | _ -> false) env#get_memory_variables in
+    match library_result_memory with
+    | [] -> []
+    | vars ->
+       let _ =
+         log_diagnostics_result
+           ~tag:"abstract library result memory"
+           ~msg:env#get_functionname
+           __FILE__ __LINE__
+           ((match callee with Some f -> "callee: " ^ f | None -> "")
+            :: (List.map (fun v -> p2s v#toPretty) vars)) in
+       [make_c_cmd (ABSTRACT_VARS vars)]
   else
     match env#get_call_frame_variables with
     | [] -> []
@@ -656,6 +718,11 @@ object (self)
             let assign = make_c_cmd (ASSIGN_NUM (tmp,numexp)) in
             (tmp, [rhscode; assign])) fnargs in
       let argtmpvars = List.map fst argassigns in
+      (* the values of the arguments at the call: postconditions that relate
+         the return value to an argument value (return == arg n) refer to
+         these, not to the argument expressions, whose variables (globals,
+         address-taken locals) may be changed by the call *)
+      let argvals = List.map (fun v -> XVar v) argtmpvars in
       let argassigns = List.concat (List.map snd argassigns) in
       let callop =
         make_c_cmd
@@ -696,10 +763,25 @@ object (self)
                  *)
                 let optbasevar =
                   self#get_external_post_value postconditions fnargs in
+                (* Memory variables are based on fixed values (initial
+                   values, function return values), not on pointer
+                   variables, so assigning rvar changes no memory location.
+                   Abstracted are the memory variables based on the value
+                   returned by this call (frVar): in a loop frVar also
+                   denotes the value returned in an earlier iteration, and
+                   memory variables based on it would be stale. (Before:
+                   get_memory_variables_with_base rvar, which returns all
+                   memory variables for a program variable rvar.) *)
+                let based_on (v: variable_t) =
+                  List.filter (fun mv ->
+                      match (env#get_memory_reference mv)#get_base with
+                      | CBaseVar (bv, _) ->
+                         bv#getName#getSeqNumber = v#getName#getSeqNumber
+                      | _ -> false) env#get_memory_variables in
                 let memoryvars =
                   match optbasevar with
                   | Some (XVar v) -> env#get_memory_variables_with_base v
-                  | _ -> env#get_memory_variables_with_base rvar in
+                  | _ -> based_on frVar in
                 let _ =
                   log_diagnostics_result
                     ~tag:"abstract memory variables"
@@ -710,17 +792,21 @@ object (self)
                      :: (List.map (fun v -> p2s v#toPretty) memoryvars)) in
                 let fieldcode = make_c_cmd (ABSTRACT_VARS memoryvars) in
                 let (rcode, rval) =
-                  self#get_arg_post_value postconditions fnargs frVar returntype in
+                  self#get_arg_post_value
+                    postconditions fvid fnargs argvals frVar returntype in
                 let assign = make_c_cmd (ASSIGN_NUM (rvar, rval)) in
                 let postassert =
-                  self#get_post_assert postconditions fname fvid rvar fnargs in
+                  self#get_post_assert
+                    postconditions fname fvid rvar fnargs argvals in
                 [fieldcode; rcode; assign; postassert]
              | _ ->
                 let (rcode,rval) =
-                  self#get_arg_post_value postconditions fnargs frVar returntype in
+                  self#get_arg_post_value
+                    postconditions fvid fnargs argvals frVar returntype in
                 let assign = make_c_cmd (ASSIGN_NUM (rvar, rval)) in
                 let postassert =
-                  self#get_post_assert postconditions fname fvid rvar fnargs in
+                  self#get_post_assert
+                    postconditions fname fvid rvar fnargs argvals in
                 [rcode; assign; postassert] in
       let assertfail =
         if is_assert_fail_function fname then
@@ -732,9 +818,44 @@ object (self)
       let sideeffects = self#get_sideeffects fname fvid args fnxargs in
       let globalabstracts =
         make_c_cmd_block (global_abstracts env (Some fname) context args) in
+      (* locations the callee preserves (preserves-value(( *arg n).f)): their
+         value before the call is saved in a temporary and restored after the
+         abstractions of the call; the postconditions (rcode) then refer to
+         the restored value *)
+      let preserved = self#get_preserved_variables fname fvid fnargs in
+      let saves =
+        List.map (fun (mv, tmp) ->
+            make_c_cmd (ASSIGN_NUM (tmp, NUM_VAR mv))) preserved in
+      let restores =
+        List.map (fun (mv, tmp) ->
+            make_c_cmd (make_assert (EQ (mv, tmp)))) preserved in
       Ok (argassigns
+          @ saves
           @ [callop; assertfail; frameabstracts; sideeffects; globalabstracts]
+          @ restores
           @ rcode)
+
+  (* memory variables of the locations that the callee preserves, according
+     to the side-effect assumptions of the call site (preserves-value of a
+     location addressed by an argument), each with a fresh temporary *)
+  method private get_preserved_variables
+                   (fname: string) (fvid: int) (args: xpr_t list) =
+    List.fold_left (fun acc (se, _) ->
+        match se with
+        | XPreservesValue
+          (ArgAddressedValue (ArgValue (ParFormal n, ArgNoOffset), soff)) ->
+           (match self#get_addressed_value_variable fvid n args soff with
+            | Some mv when not (List.exists (fun (v, _) -> v#equal mv) acc) ->
+               let _ =
+                 log_diagnostics_result
+                   ~tag:"preserved value"
+                   ~msg:env#get_functionname
+                   __FILE__ __LINE__
+                   ["callee: " ^ fname; p2s mv#toPretty] in
+               (mv, env#mk_num_temp) :: acc
+            | _ -> acc)
+        | _ -> acc) []
+      (get_sideeffects env#get_functionname (Some fname) context)
 
   method private set_indirect_call vinfo =
     if proof_scaffolding#has_indirect_callsite env#get_functionname context then
@@ -825,10 +946,14 @@ object (self)
     | ([], _) -> None
     | (pl, _) -> List.fold_left get_external_pc_value None pl
 
+  (* [args] are the argument expressions translated before the call,
+     [argvals] the temporaries holding their values at the call *)
   method private get_arg_post_value
                    (postconditions:
                       annotated_xpredicate_t list * annotated_xpredicate_t list)
-                   (args:xpr_t list)
+                   (fvid: int)
+                   (args: xpr_t list)
+                   (argvals:xpr_t list)
                    (returnvalue:variable_t)
                    (returntype:typ) =
     let rval =
@@ -846,8 +971,23 @@ object (self)
                    let tmpProvider = (fun () -> env#mk_num_temp) in
                    let cstProvider =
                      (fun (n: numerical_t) -> env#mk_num_constant n) in
-                   let arg = List.nth args (n-1) in
+                   let arg = List.nth argvals (n-1) in
                    Some (xpr2numexpr tmpProvider cstProvider arg)
+                (* return == argn->f (e.g., an accessor of a field of a
+                   struct passed by reference): the value of the call is the
+                   value of the location; the function return value variable
+                   is constrained as well, as it may stand for the value of
+                   the call in the facts of other domains *)
+                | XRelationalExpr
+                    (Eq, ReturnValue,
+                     ArgAddressedValue (ArgValue (ParFormal n, ArgNoOffset), soff)) ->
+                   Option.map (fun mv ->
+                       let cmd =
+                         make_c_cmd
+                           (make_assert
+                              (EQ (returnvalue, mv))) in
+                       (cmd, NUM_VAR mv))
+                     (self#get_addressed_value_variable fvid n args soff)
                 | XTainted (ReturnValue, lb, ub) ->
                    let xlb = match lb with
                      | Some (NumConstant n) -> Some (XConst (IntConst n))
@@ -880,12 +1020,79 @@ object (self)
               ["returntype: " ^ (p2s (typ_to_pretty returntype))] in
           (make_c_cmd SKIP, NUM_VAR returnvalue)
 
+  (* [get_addressed_value_variable fvid n args soff]: the variable for the
+     location argn->soff in the post state, if argument n is a memory
+     address (a fixed address, the same before and after the call) of an
+     object whose type matches the pointed-to type of the callee's formal
+     n; soff is a (possibly empty) chain of struct fields (union members
+     overlap, C11 6.7.2.1p16, and are not included). *)
+  method private get_addressed_value_variable
+                   (fvid: int)
+                   (n: int)
+                   (args: xpr_t list)
+                   (soff: s_offset_t): variable_t option =
+    let unroll = fenv#get_type_unrolled in
+    let same_shape t1 t2 =
+      match (unroll t1, unroll t2) with
+      | (TComp (k1, _), TComp (k2, _)) -> k1 = k2
+      | (TInt (k1, _), TInt (k2, _)) -> k1 = k2
+      | (TFloat (k1, _), TFloat (k2, _)) -> k1 = k2
+      | (TEnum (e1, _), TEnum (e2, _)) -> e1 = e2
+      | (TPtr _, TPtr _) -> true
+      | _ -> false in
+    let rec to_offset (t: typ) (soff: s_offset_t): offset option =
+      match soff with
+      | ArgNoOffset -> Some NoOffset
+      | ArgFieldOffset (fname, rest) ->
+         (match unroll t with
+          | TComp (ckey, _) ->
+             let cinfo = fenv#get_comp ckey in
+             if cinfo.cstruct then
+               match List.find_opt (fun f -> f.fname = fname) cinfo.cfields with
+               | Some finfo ->
+                  Option.map
+                    (fun o -> Field ((fname, ckey), o)) (to_offset finfo.ftype rest)
+               | None -> None
+             else
+               None
+          | _ -> None)
+      | ArgIndexOffset _ -> None in
+    let formaltgt () =
+      match fdecls#get_varinfo_by_vid fvid with
+      | Ok vinfo ->
+         (match unroll vinfo.vtype with
+          | TFun (_, Some fargs, _, _) when n >= 1 && n <= List.length fargs ->
+             let (_, ftype, _) = List.nth fargs (n-1) in
+             (match unroll ftype with
+              | TPtr (t, _) -> Some t
+              | _ -> None)
+          | _ -> None)
+      | Error _ -> None in
+    try
+      match List.nth_opt args (n-1) with
+      | Some (XVar v) when n >= 1 && env#is_memory_address v ->
+         let (memref, moffset) = env#get_memory_address v in
+         let objtype = type_of_offset fdecls memref#get_type moffset in
+         (match formaltgt () with
+          | Some tgt when same_shape objtype tgt ->
+             Option.map (fun off ->
+                 env#mk_memory_variable
+                   memref#index (add_offset moffset off) NUM_VAR_TYPE)
+               (to_offset objtype soff)
+          | _ -> None)
+      | _ -> None
+    with
+    | CCHFailure _ | Not_found | Invalid_argument _ | Failure _ -> None
+
+  (* [args] are the argument expressions translated before the call,
+     [argvals] the temporaries holding their values at the call *)
   method private get_post_assert
                    (postconditions:annotated_xpredicate_t list * annotated_xpredicate_t list)
                    (fname:string)
                    (_fvid:int)
                    (rvar:variable_t)
-                   (args:xpr_t list) =
+                   (args:xpr_t list)
+                   (argvals:xpr_t list) =
     let tmpProvider = (fun () -> env#mk_num_temp) in
     let cstProvider = (fun (n:numerical_t) -> env#mk_num_constant n) in
     let get_assert x =
@@ -901,14 +1108,14 @@ object (self)
          get_assert (XOp (binop_to_xop op, [num_constant_expr x; XVar rvar]))
       | XRelationalExpr (Eq,ReturnValue,ArgValue(ParFormal n,ArgNoOffset))
         | XRelationalExpr (Eq,ArgValue(ParFormal n,ArgNoOffset),ReturnValue) ->
-         let arg = List.nth args (n-1) in
+         let arg = List.nth argvals (n-1) in
          let (code, x) = xpr2numexpr tmpProvider cstProvider arg in
          [code; make_c_cmd (ASSIGN_NUM (rvar, x))]
       | XRelationalExpr (op,ReturnValue,ArgValue(ParFormal n,ArgNoOffset)) ->
-         let arg = List.nth args (n-1) in
+         let arg = List.nth argvals (n-1) in
          get_assert (XOp (binop_to_xop op, [XVar rvar; arg]))
       | XRelationalExpr (op,ArgValue(ParFormal n,ArgNoOffset),ReturnValue) ->
-         let arg = List.nth args (n-1) in
+         let arg = List.nth argvals (n-1) in
          get_assert (XOp (binop_to_xop op, [arg; XVar rvar]))
       | XRelationalExpr (Lt, ReturnValue,
                          ByteSize(ArgValue(ParFormal n, ArgNoOffset))) ->
@@ -1012,11 +1219,13 @@ object (self)
          (arg_written_abstracts env exp_translator context fnargs)
     | l ->
        (* Without a library summary the side effects come from the callsite's
-          post-assumptions and need not cover all arguments, so the objects
-          addressed by the arguments are abstracted first. *)
+          side-effect assumptions and need not cover all arguments, so the
+          objects addressed by the arguments are abstracted first, unless the
+          callee modifies nothing (functional). *)
        let argabstracts =
          match get_function_summary fname with
          | Some _ -> []
+         | None when List.exists (fun (p, _) -> p = XFunctional) l -> []
          | None -> arg_written_abstracts env exp_translator context fnargs in
        let assignments =
          List.fold_left (fun acc (se, _) ->
@@ -1496,11 +1705,13 @@ object (self)
          (arg_written_abstracts env exp_translator context fnargs)
     | l ->
        (* Without a library summary the side effects come from the callsite's
-          post-assumptions and need not cover all arguments, so the objects
-          addressed by the arguments are abstracted first (issue 36). *)
+          side-effect assumptions and need not cover all arguments, so the
+          objects addressed by the arguments are abstracted first (issue 36),
+          unless the callee modifies nothing (functional). *)
        let argabstracts =
          match get_function_summary fname with
          | Some _ -> []
+         | None when List.exists (fun (p, _) -> p = XFunctional) l -> []
          | None -> arg_written_abstracts env exp_translator context fnargs in
        let assignments =
          List.fold_left (fun acc (se, _) ->
@@ -2582,10 +2793,12 @@ object (self)
        post-assumptions, if any) need not cover all arguments: the objects
        addressed by the arguments are abstracted first, as in the numerical
        call translator. Globals are abstracted unless protected by a
-       contract (see global_abstracts). *)
+       contract (see global_abstracts). A functional callee modifies
+       nothing. *)
     let argabstracts =
       match get_function_summary fname with
       | Some _ -> []
+      | None when declared_functional env (Some fname) context -> []
       | None -> arg_written_abstracts env exp_translator context args in
     argabstracts
     @ (frame_abstracts env (Some fname) context args)
