@@ -558,7 +558,42 @@ object (self)
         | None ->
            let lb = if is_unsigned then numerical_zero else m#neg in
            XOp (XNumRange, [num_constant_expr lb; num_constant_expr m]))
-    | _ when is_unsigned -> XOp (XMod, [x; y])
+    | _ when is_unsigned ->
+       (match code_acc with
+        | Some acc ->
+           (* unsigned e1 % e2 with a non-constant e2 (C11 6.5.5p6):
+              0 <= r <= e1 and r < e2 if e2 != 0. e2 == 0 is undefined
+              (6.5.5p5) and reported by the not-zero proof obligation on e2.
+              The two cases are separate branches: a basic block is a
+              transaction, analyzed forward-backward in the non-relational
+              domains, and an unconditional r < e2 would refine e2 >= 1
+              backward, at the location of the not-zero proof obligation
+              itself (circular). In the undefined case r is 0, which keeps
+              the bounds of r after the join (the behavior after the
+              undefined operation is not modeled). The domains cannot derive
+              r < e2 from XMod. *)
+           let tmpProvider = fun () -> env#mk_num_temp in
+           let cstProvider = fun (n:numerical_t) -> env#mk_num_constant n in
+           let tmp = env#mk_num_temp in
+           let t = XVar tmp in
+           let guard (b: xpr_t) =
+             let (code, bExp) = xpr2boolexpr tmpProvider cstProvider b in
+             [code; make_c_cmd (make_assert bExp)] in
+           let zero_case =
+             (guard (XOp (XEq, [y; zero_constant_expr])))
+             @ [make_c_cmd (ASSIGN_NUM (tmp, NUM (numerical_zero)))] in
+           let nonzero_case =
+             (guard (XOp (XGe, [y; one_constant_expr])))
+             @ ((make_c_cmd (ABSTRACT_VARS [tmp]))
+                :: ((guard (XOp (XGe, [t; zero_constant_expr])))
+                    @ (guard (XOp (XLe, [t; x])))
+                    @ (guard (XOp (XLt, [t; y]))))) in
+           let cmds = [make_c_branch [zero_case; nonzero_case]] in
+           begin
+             code_acc <- Some (List.rev_append cmds acc);
+             XVar tmp
+           end
+        | None -> XOp (XMod, [x; y]))
     | _ -> random_constant_expr
 
   method private translate_binop_expr op x1 x2 ty =
@@ -662,6 +697,48 @@ object (self)
     let assume =
       if trivial bExp then make_c_nop () else make_c_cmd (make_assert bExp) in
       make_c_cmd_block [code; assume] in
+    (* e != 0 for an unsigned integer e is e >= 1: the value of e is
+       non-negative (C11 6.2.5p9; the translated value is the C value, see
+       CCHIntegerSemantics), and e >= 1 is convex, so that the numerical
+       domains can use it. Not for a conversion of a pointer to an integer
+       (CIL compares pointers as (unsigned long) p != 0): the numerical value
+       of a pointer is not the value of the conversion (implementation-
+       defined, C11 6.3.2.3p6). *)
+    let unsigned_ne_zero (x: exp): exp =
+      let rec is_zero_const e =
+        match e with
+        | Const (CInt (i64, _, _)) -> i64 = Int64.zero
+        | CastE (_, e1) -> is_zero_const e1
+        | _ -> false in
+      let rec integer_operand e =
+        match e with
+        | CastE (t, e1) ->
+           (match fenv#get_type_unrolled t with
+            | TInt _ -> integer_operand e1
+            | _ -> false)
+        | _ ->
+           (match TR.to_option (type_of_exp fdecls e) with
+            | Some t ->
+               (match fenv#get_type_unrolled t with
+                | TInt _ -> true
+                | _ -> false)
+            | None -> false) in
+      let is_unsigned e =
+        TR.tfold_default is_unsigned_integral_type false (type_of_exp fdecls e)
+        && integer_operand e in
+      let one e =
+        match TR.to_option (type_of_exp fdecls e) with
+        | Some t ->
+           (match fenv#get_type_unrolled t with
+            | TInt (ik, _) -> Some (Const (CInt (Int64.one, ik, None)))
+            | _ -> None)
+        | None -> None in
+      match x with
+      | BinOp (Ne, e1, e2, t) when is_zero_const e2 && is_unsigned e1 ->
+         (match one e1 with Some c1 -> BinOp (Ge, e1, c1, t) | None -> x)
+      | BinOp (Ne, e1, e2, t) when is_zero_const e1 && is_unsigned e2 ->
+         (match one e2 with Some c1 -> BinOp (Ge, e2, c1, t) | None -> x)
+      | _ -> x in
     let notc = match c with
       | BinOp (Eq, e1, e2, t) -> BinOp (Ne, e1, e2, t)
       | BinOp (Ne, e1, e2, t) -> BinOp (Eq, e1, e2, t)
@@ -688,6 +765,8 @@ object (self)
                          STR (String.concat ", " e)]))
              end)
            (type_of_exp fdecls c) in
+    let c = unsigned_ne_zero c in
+    let notc = unsigned_ne_zero notc in
     let _ = env#start_transaction in
     let (then_code, then_expr) = self#translate_exp_with_code context c in
     let then_assert = then_code @ [make_assume then_expr] in
