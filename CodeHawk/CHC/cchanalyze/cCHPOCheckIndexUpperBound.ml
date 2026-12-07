@@ -127,10 +127,50 @@ object (self)
            None
          end
 
-  method private inv_implies_safe inv1 inv2 =
-    match (inv1#upper_bound_xpr, inv2#lower_bound_xpr) with
-    | (Some x1, Some x2) -> self#xpr_implies_safe inv1#index inv2#index x1 x2
+  (* the index is a call-post-value (CCHCallPostValue): a location bounded
+     by a success-conditional out-parameter postcondition of a call, whose
+     success condition is established by the invariants for the return
+     value of that call *)
+  method private call_post_value_implies_safe
+                   (inv1: invariant_int) (inv2: invariant_int) =
+    let pv =
+      match inv1#get_fact with
+      | NonRelationalFact (_, FSymbolicExpr (XVar v)) -> Some v
+      | _ ->
+         (match inv1#upper_bound_xpr with Some (XVar v) -> Some v | _ -> None) in
+    match (pv, inv2#lower_bound_xpr) with
+    | (Some v, Some x2) ->
+       (match CCHCallPostValue.applicable poq v with
+        | Some (cpv, rvdeps) ->
+           (match CCHCallPostValue.upper_bound cpv with
+            | Some ub ->
+               let x1 = num_constant_expr ub in
+               if is_true (simplify_xpr (XOp (XLt, [x1; x2]))) then
+                 let deps =
+                   DEnvC
+                     (List.sort_uniq Stdlib.compare
+                        (inv1#index :: inv2#index :: rvdeps),
+                      [PostAssumption (cpv.CCHCallPostValue.cpv_callee_vid,
+                                       cpv.CCHCallPostValue.cpv_post)]) in
+                 let msg =
+                   "index bounded by the postcondition of "
+                   ^ (CCHCallPostValue.to_string cpv) ^ ": "
+                   ^ (x2s x1) ^ " < " ^ (x2s x2) in
+                 Some (deps, msg)
+               else
+                 None
+            | None -> None)
+        | None -> None)
     | _ -> None
+
+  method private inv_implies_safe inv1 inv2 =
+    let r =
+      match (inv1#upper_bound_xpr, inv2#lower_bound_xpr) with
+      | (Some x1, Some x2) -> self#xpr_implies_safe inv1#index inv2#index x1 x2
+      | _ -> None in
+    match r with
+    | Some _ -> r
+    | None -> self#call_post_value_implies_safe inv1 inv2
 
   method check_safe =
     match (invs1, invs2) with

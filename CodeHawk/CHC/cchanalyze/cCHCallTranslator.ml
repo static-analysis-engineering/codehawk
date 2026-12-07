@@ -118,6 +118,41 @@ let get_function_summary (fname:string) =
       None
 
 
+(* The postconditions and error postconditions declared for an external
+   function (declared, not defined in this file) by its attributes or a
+   contract file (CCHFileContract): e.g., __chkc_post__ with an error
+   discriminator chkc_error_returns_* . Of the contract of a function
+   defined in this file only the postconditions that are checked at its
+   return statements in the success outcome are used (with the error
+   discriminator): out-parameter relational postconditions. *)
+let contract_postconditions (callee: string):
+      (annotated_xpredicate_t list * annotated_xpredicate_t list) =
+  let defined =
+    List.exists (fun (v: varinfo) -> v.vname = callee)
+      fenv#get_application_functions in
+  if CCHFileContract.file_contract#has_function_contract callee then
+    let fc = CCHFileContract.file_contract#get_function_contract callee in
+    let annotate l = List.map (fun p -> (p, NoAnnotation)) l in
+    if not defined then
+      (annotate fc#get_postconditions, annotate fc#get_error_postconditions)
+    else
+      (* for a function defined in this file: its out-parameter relational
+         postconditions, ( *arg_n).f op t, which are checked at its return
+         sites in the success outcome
+         (CCHPOPredicate.contract_postcondition_to_po_predicate), with the
+         error discriminator that defines that outcome *)
+      let outparamrel =
+        List.filter (fun p ->
+            match p with
+            | XRelationalExpr (_, ArgAddressedValue _, _) -> true
+            | _ -> false) fc#get_postconditions in
+      match outparamrel with
+      | [] -> ([], [])
+      | _ -> (annotate outparamrel, annotate fc#get_error_postconditions)
+  else
+    ([], [])
+
+
 let get_postconditions
       (caller:string)
       (callee:string option)
@@ -132,7 +167,8 @@ let get_postconditions
           if proof_scaffolding#has_direct_callsite caller context then
             let directcallsite =
               proof_scaffolding#get_direct_callsite caller context in
-            (directcallsite#get_postassumes,[])
+            let (cposts, cerrposts) = contract_postconditions callee in
+            (directcallsite#get_postassumes @ cposts, cerrposts)
           else if proof_scaffolding#has_indirect_callsite caller context then
             let indirectcallsite =
               proof_scaffolding#get_indirect_callsite caller context in
@@ -159,6 +195,45 @@ let get_postconditions
                 STR "Caller: "; STR caller; STR "; context: "; context#toPretty]);
          ([], [])
        end
+
+
+(* The integer value of an argument expression that is a constant
+   (integer, character, or enumeration constant, possibly negated or cast),
+   if it is representable in every type it is cast to (casts that change the
+   value are not modeled); None otherwise. *)
+let rec constant_arg_value (e: exp): numerical_t option =
+  match e with
+  | Const (CInt (i64, ik, _)) ->
+     Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
+  | Const (CChr c) -> Some (mkNumerical (Char.code c))
+  | Const (CEnum (e1, _, _)) -> constant_arg_value e1
+  | UnOp (Neg, e1, _) -> Option.map (fun v -> v#neg) (constant_arg_value e1)
+  | CastE (ty, e1) ->
+     (match (constant_arg_value e1, fenv#get_type_unrolled ty) with
+      | (Some v, TInt (ik, _)) ->
+         if v#geq (CCHTypesUtil.get_safe_lowerbound ik)
+            && v#leq (CCHTypesUtil.get_safe_upperbound ik) then
+           Some v
+         else
+           None
+      | _ -> None)
+  | _ -> None
+
+
+(* The postconditions of a call with arguments [args]: a conditional
+   postcondition (XConditional) is replaced by its predicate if its guard
+   holds for the arguments (e.g., arg_n == C for a constant argument C), and
+   removed otherwise. *)
+let resolve_postconditions
+      (args: exp list)
+      ((pcs, epcs): annotated_xpredicate_t list * annotated_xpredicate_t list) =
+  let resolve l =
+    List.filter_map (fun (pc, a) ->
+        match CCHExternalPredicate.resolve_xconditionals
+                ~intvalue:constant_arg_value args [pc] with
+        | [p] -> Some (p, a)
+        | _ -> None) l in
+  (resolve pcs, resolve epcs)
 
 
 (* Side effects of a call: the summary's side effects (memory effects), or the
@@ -736,7 +811,8 @@ object (self)
         match lhs with
         | None -> []
         | Some lval ->
-           let postconditions = self#get_postconditions fname in
+           let postconditions =
+             resolve_postconditions args (self#get_postconditions fname) in
            let rvar = exp_translator#translate_lhs context lval in
            if rvar#isTmp then
              let memoryvars = env#get_memory_variables in
@@ -829,11 +905,129 @@ object (self)
       let restores =
         List.map (fun (mv, tmp) ->
             make_c_cmd (make_assert (EQ (mv, tmp)))) preserved in
+      let outparambounds =
+        self#get_outparam_bound_code fname fvid args fnargs vinfo fnxargs frVar in
       Ok (argassigns
           @ saves
           @ [callop; assertfail; frameabstracts; sideeffects; globalabstracts]
           @ restores
+          @ outparambounds
           @ rcode)
+
+  (* Postconditions that bound a location addressed by an argument,
+     ( *arg_n).f op t, with t a constant, an argument with a constant value,
+     or a call term f(t1, .., tk) of a const function whose value for the
+     constant arguments is given by a ground fact f(c1, .., ck) == v among
+     the postconditions of the call (distributed with the case guarantees of
+     f). Applied after the callee's effects. Without an error discriminator
+     the bound is asserted on the location; with one it holds in the success
+     outcome only: the location is assigned a call-post-value variable
+     (CCHCallPostValue), and the bound is used by the checkers where the
+     success condition is established for the return value of the call. At
+     most one location per argument. *)
+  method private get_outparam_bound_code
+                   (fname: string)
+                   (fvid: int)
+                   (args: exp list)
+                   (fnargs: xpr_t list)
+                   (vinfo: varinfo)
+                   (fnxargs: xpr_t option list)
+                   (frVar: variable_t): c_cmd_t list =
+    let (pcs, epcs) = resolve_postconditions args (self#get_postconditions fname) in
+    let pcs = List.map fst pcs in
+    let ground =
+      List.filter_map (fun p ->
+          match p with
+          | XRelationalExpr (Eq, CallValue (f, targs), NumConstant v) ->
+             let cs =
+               List.filter_map (fun t ->
+                   match t with NumConstant c -> Some c | _ -> None) targs in
+             if List.length cs = List.length targs then Some (f, cs, v) else None
+          | _ -> None) pcs in
+    let rec bound_value (t: s_term_t): numerical_t option =
+      match t with
+      | NumConstant v -> Some v
+      | ArgValue (ParFormal k, ArgNoOffset) ->
+         (match List.nth_opt args (k - 1) with
+          | Some e -> constant_arg_value e
+          | None -> None)
+      | CallValue (f, targs) ->
+         let vs = List.map bound_value targs in
+         if List.for_all Option.is_some vs then
+           let vs = List.map Option.get vs in
+           List.fold_left (fun acc (g, cs, v) ->
+               match acc with
+               | Some _ -> acc
+               | None ->
+                  if g = f
+                     && List.length cs = List.length vs
+                     && List.for_all2 (fun c w -> c#equal w) cs vs then
+                    Some v
+                  else
+                    None) None ground
+         else
+           None
+      | _ -> None in
+    let bounds =
+      List.fold_left (fun acc p ->
+          match p with
+          | XRelationalExpr
+            ((Lt | Le | Eq | Gt | Ge) as op,
+             ArgAddressedValue (ArgValue (ParFormal n, ArgNoOffset), soff),
+             t2) when not (List.exists (fun (m, _, _, _, _) -> m = n) acc) ->
+             (match (bound_value t2,
+                     self#get_addressed_value_variable fvid n fnargs soff) with
+              | (Some v, Some mv) -> acc @ [(n, op, v, mv, p)]
+              | _ ->
+                 begin
+                   log_diagnostics_result
+                     ~tag:"get_outparam_bound_code"
+                     ~msg:env#get_functionname
+                     __FILE__ __LINE__
+                     ["callee: " ^ fname;
+                      "not applied: "
+                      ^ (p2s (CCHExternalPredicate.xpredicate_to_pretty p))];
+                   acc
+                 end)
+          | _ -> acc) [] pcs in
+    match bounds with
+    | [] -> []
+    | _ ->
+       let tmpProvider = fun () -> env#mk_num_temp in
+       let cstProvider = fun (n: numerical_t) -> env#mk_num_constant n in
+       match CCHPostInitializedSymbol.success_condition (List.map fst epcs) with
+       | None -> []
+       | Some CCHPostInitializedSymbol.Always ->
+          List.concat_map (fun (_, op, v, mv, _) ->
+              let (code, bExp) =
+                xpr2boolexpr tmpProvider cstProvider
+                  (XOp (binop_to_xop op, [XVar mv; num_constant_expr v])) in
+              [code; make_c_cmd (make_assert bExp)]) bounds
+       | Some cond ->
+          List.map (fun (n, op, v, mv, p) ->
+              let pv =
+                env#mk_function_sideeffect_value
+                  location context vinfo fnxargs n (env#get_variable_type mv) in
+              let cpv = {
+                  CCHCallPostValue.cpv_callee = fname;
+                  cpv_callee_vid = fvid;
+                  cpv_line = location.line;
+                  cpv_rv_index = frVar#getName#getSeqNumber;
+                  cpv_condition = cond;
+                  cpv_op = op;
+                  cpv_bound = v;
+                  cpv_post = p } in
+              begin
+                CCHCallPostValue.register
+                  env#get_functionname pv#getName#getSeqNumber cpv;
+                log_diagnostics_result
+                  ~tag:"get_outparam_bound_code"
+                  ~msg:env#get_functionname
+                  __FILE__ __LINE__
+                  [p2s mv#toPretty ^ " := " ^ (p2s pv#toPretty) ^ ": "
+                   ^ (CCHCallPostValue.to_string cpv)];
+                make_c_cmd (ASSIGN_NUM (mv, NUM_VAR pv))
+              end) bounds
 
   (* memory variables of the locations that the callee preserves, according
      to the side-effect assumptions of the call site (preserves-value of a
@@ -1456,7 +1650,8 @@ object (self)
            match lhs with
            | None -> []
            | Some lval ->
-              let postconditions = self#get_postconditions fname in
+              let postconditions =
+                resolve_postconditions args (self#get_postconditions fname) in
               let frVar =
                 env#mk_function_return_value loc context vinfo fnxargs in
               let rvar = exp_translator#translate_lhs ctxt lval in
@@ -2032,7 +2227,8 @@ object (self)
        arguments of this call *)
     let pcs =
       List.filter_map (fun (pc, a) ->
-          match CCHExternalPredicate.resolve_xconditionals args [pc] with
+          match CCHExternalPredicate.resolve_xconditionals
+                  ~intvalue:constant_arg_value args [pc] with
           | [p] -> Some (p, a)
           | _ -> None) pcs in
     let _ =
