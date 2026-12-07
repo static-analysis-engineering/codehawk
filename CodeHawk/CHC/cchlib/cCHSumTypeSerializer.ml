@@ -409,9 +409,10 @@ object
     | RuntimeValue -> "rt"
     | ChoiceValue _ -> "cv"
     | MinValue _ -> "mn"
+    | CallValue _ -> "cl"
 
   method! tags = [
-      "aa"; "at"; "av"; "ax"; "bs"; "cv"; "es"; "fs"; "ic"; "is"; "lv";
+      "aa"; "at"; "av"; "ax"; "bs"; "cl"; "cv"; "es"; "fs"; "ic"; "is"; "lv";
       "mn"; "nc"; "rg"; "rt"; "rv"; "st"]
 
 end
@@ -439,6 +440,7 @@ object
     | XWritesErrno -> "ew"
     | XFreed _ -> "fr"
     | XFunctional -> "fn"
+    | XConstFunction -> "cfn"
     | XGlobalAddress _ -> "ga"
     | XHeapAddress _ -> "ha"
     | XInitialized _ -> "i"
@@ -473,7 +475,7 @@ object
     | XConditional _ -> "cond"
 
   method! tags = [
-      "ab"; "b"; "bw"; "c"; "cap"; "cf"; "cond"; "cr"; "esv"; "ew"; "f"; "fi";
+      "ab"; "b"; "bw"; "c"; "cap"; "cf"; "cfn"; "cond"; "cr"; "esv"; "ew"; "f"; "fi";
       "fn"; "fr"; "ga";
       "ha"; "i"; "ies"; "ifs"; "ir"; "iv"; "nm"; "nn"; "no"; "nz"; "nng";
       "nt"; "null"; "ofs"; "pop"; "pov"; "pox";  "pr"; "prm";

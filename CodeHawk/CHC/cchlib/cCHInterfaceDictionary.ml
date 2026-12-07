@@ -145,7 +145,8 @@ object (self)
       | Region t -> (tags, [self#index_s_term t])
       | RuntimeValue -> (tags,[])
       | ChoiceValue (opt1, opt2) -> (tags, [optterm opt1; optterm opt2])
-      | MinValue (t1, t2) -> (tags, [self#index_s_term t1; self#index_s_term t2]) in
+      | MinValue (t1, t2) -> (tags, [self#index_s_term t1; self#index_s_term t2])
+      | CallValue (f, args) -> (tags @ [f], List.map self#index_s_term args) in
     s_term_table#add key
 
   method get_s_term (index:int) =
@@ -175,6 +176,7 @@ object (self)
     | "rt" -> RuntimeValue
     | "cv" -> ChoiceValue (optterm 0, optterm 1)
     | "mn" -> MinValue (self#get_s_term (a 0), self#get_s_term (a 1))
+    | "cl" -> CallValue (t 1, List.map self#get_s_term args)
     | s -> raise_tag_error name s s_term_mcts#tags
 
   method index_xpredicate (p:xpredicate_t) =
@@ -194,6 +196,7 @@ object (self)
       | XFormattedInput t -> (tags, [term t])
       | XFreed t -> (tags, [term t])
       | XFunctional -> (tags, [])
+      | XConstFunction -> (tags, [])
       | XGlobalAddress t -> (tags, [term t])
       | XHeapAddress t -> (tags, [term t])
       | XInitialized t -> (tags, [term t])
@@ -258,6 +261,7 @@ object (self)
     | "f" -> XFalse
     | "fi" -> XFormattedInput (term 0)
     | "fn" -> XFunctional
+    | "cfn" -> XConstFunction
     | "fr" -> XFreed (term 0)
     | "ga" -> XGlobalAddress (term 0)
     | "ha" -> XHeapAddress (term 0)

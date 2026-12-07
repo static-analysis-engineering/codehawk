@@ -336,6 +336,54 @@ let ptr_upper_bound_min_indices = (5, 6)
 let initialized_range_min_indices = (3, 4)
 
 
+(* A call term f(t1, .., tk) (CallValue) is represented in a proof
+   obligation expression as the constant application fn:f(e1, .., ek). *)
+let call_term_prefix = "fn:"
+
+let call_term_name (f: string) = call_term_prefix ^ f
+
+let call_term_function (name: string): string option =
+  let n = String.length call_term_prefix in
+  if String.length name > n && String.sub name 0 n = call_term_prefix then
+    Some (String.sub name n (String.length name - n))
+  else
+    None
+
+
+(* Argument indices of the components of a value constraint
+   e_err || (e1 op e2) with e_err = (r op' c) (the error outcome of a
+   postcondition that holds in the success outcome only), or e1 op e2 with
+   e2 a call term: r: 2, e1: 3, e2 (or the arguments of the call term):
+   4, 5, ... *)
+let value_constraint_return_index = 2
+
+let value_constraint_lhs_index = 3
+
+let value_constraint_rhs_index = 4
+
+let value_constraint_components (e: exp): (int * exp) list =
+  let rel_components (r: exp) =
+    match r with
+    | BinOp (_, e1, CnApp (name, args, _), _)
+         when Option.is_some (call_term_function name) ->
+       (value_constraint_lhs_index, e1)
+       :: (List.concat
+             (List.mapi (fun i a ->
+                  match a with
+                  | Some a -> [(value_constraint_rhs_index + i, a)]
+                  | None -> []) args))
+    | BinOp (_, e1, e2, _) ->
+       [(value_constraint_lhs_index, e1); (value_constraint_rhs_index, e2)]
+    | _ -> [] in
+  match e with
+  | BinOp (LOr, BinOp (_, r, Const _, _), rel, _) ->
+     (value_constraint_return_index, r) :: (rel_components rel)
+  | BinOp (_, _, CnApp (name, _, _), _)
+       when Option.is_some (call_term_function name) ->
+     rel_components e
+  | _ -> []
+
+
 let rec strip_casts (e: exp) =
   match e with
   | CastE (_, ee) -> strip_casts ee
@@ -380,6 +428,9 @@ object (self)
          walk_min ptr_upper_bound_min_indices a b
       | PInitializedRange (_, CnApp ("min", [Some a; Some b], _)) ->
          walk_min initialized_range_min_indices a b
+      | PValueConstraint e ->
+         List.iter (fun (i, x) -> self#walk_exp i x)
+           (value_constraint_components e)
       | _ -> ()
     end
 
@@ -1455,6 +1506,13 @@ let rec sterm_to_exp
      let* tgttype = type_of_tgt_exp fdecls base in
      let* offset = s_offset_to_offset tgttype soff in
      Ok (Lval (Mem base, offset))
+  | CallValue (f, args) ->
+     let* eargs =
+       List.fold_left (fun acc a ->
+           match acc with
+           | Error e -> Error e
+           | Ok l -> TR.tmap (fun x -> l @ [Some x]) (te a)) (Ok []) args in
+     Ok (CnApp (call_term_name f, eargs, TInt (IInt, [])))
   | _ ->
      Error [
          (elocm __LINE__) ^ fdecls#functionname ^ ": s_term_to_exp";
@@ -1540,3 +1598,24 @@ let xpredicate_to_po_predicate
          (elocm __LINE__) ^ fdecls#functionname ^ ": xpredicate_to_po_predicate";
          "Conversion of xpredicate " ^ (p2s (xpredicate_to_pretty p))
          ^ " not yet supported"]
+
+
+let contract_postcondition_to_po_predicate
+      ?(returnexp=None)
+      (fdecls: cfundeclarations_int)
+      (errorposts: xpredicate_t list)
+      (p: xpredicate_t): po_predicate_t traceresult =
+  let* pred = xpredicate_to_po_predicate ~returnexp fdecls p in
+  let errorposts = List.filter (fun x -> x <> XWritesErrno) errorposts in
+  match (p, pred, errorposts, returnexp) with
+  | (XRelationalExpr (_, ArgAddressedValue _, _),
+     PValueConstraint rel,
+     [XRelationalExpr (op, ReturnValue, NumConstant n)],
+     Some r) ->
+     (match CCHBasicUtil.big_to_cint n#getNum with
+      | Some (i64, ik) ->
+         let eerr =
+           BinOp (op, r, Const (CInt (i64, ik, None)), TInt (IBool, [])) in
+         Ok (PValueConstraint (BinOp (LOr, eerr, rel, TInt (IBool, []))))
+      | None -> Ok pred)
+  | _ -> Ok pred

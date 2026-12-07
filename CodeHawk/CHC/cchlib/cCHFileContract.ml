@@ -850,6 +850,14 @@ object (self)
     let xpre =
       (List.concat (List.map (fun (p, _, _) -> p) conditions)) @ arraypre in
     let xpost = List.concat (List.map (fun (_, p, _) -> p) conditions) in
+    (* The error discriminator: defines the success outcome, in which
+       out-parameter relational postconditions (( *arg_n).f op t) are
+       required at the return sites (CCHPOPredicate.
+       contract_postcondition_to_po_predicate), as they are applied at the
+       call sites. *)
+    let xerr =
+      List.concat
+        (List.map (convert_attribute_to_error_postconditions fn.vname) attrs) in
     (* Out-parameter postconditions (chkc_initializes) of a function with
        code are not checked at its return sites yet (with an error
        discriminator they hold only in the success outcome); they are not
@@ -900,8 +908,10 @@ object (self)
               self#add_function_contract fn.vname pars);
            List.iter (logx "pre") xpre;
            List.iter (logx "post") xpost;
+           List.iter (logx "error-post") xerr;
            List.iter (self#add_precondition fn.vname) xpre;
-           List.iter (self#add_postcondition fn.vname) xpost
+           List.iter (self#add_postcondition fn.vname) xpost;
+           List.iter (self#add_error_postcondition fn.vname) xerr
          end
     end
 

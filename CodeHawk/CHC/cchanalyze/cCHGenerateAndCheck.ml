@@ -175,6 +175,7 @@ let process_function gspecs fname =
       let _ = log_info "analyze function %s [%s:%d]" fname __FILE__ __LINE__ in
       let fundec = read_function_semantics fname in
       let fdecls = fundec.sdecls in
+      let _ = CCHSideEffect.record_unmodified_formals fundec in
       let _ = read_proof_files fname fdecls in
       let* _ = read_analysis_digests fname in
       let _ = read_api fname fdecls in
@@ -311,6 +312,7 @@ let process_function gspecs fname =
         log_info "checked proof obligations [%s:%d]" __FILE__ __LINE__;
         record_capture_guarantees fundec proofObligations;
         record_functional_guarantee fundec;
+        CCHConstEvaluation.record_const_case_guarantees fundec;
         save_invs fname invio;
         save_vars fname varmgr;
         save_analysis_digests fname;
@@ -321,6 +323,7 @@ let process_function gspecs fname =
       begin
         (* syntactic: also for a function without open proof obligations *)
         record_functional_guarantee fundec;
+        CCHConstEvaluation.record_const_case_guarantees fundec;
         save_api fname;
         Ok (pr_timing [
                 STR cfilename; STR ":"; STR fname;

@@ -90,6 +90,8 @@ let rec xpredicate_category (p: xpredicate_t): xpredicate_category_t =
                               [return] of them is a postcondition (deferred) *)
   | XFreed _
   | XFunctional            (* modifies nothing *)
+  | XConstFunction         (* modifies nothing; result depends on arguments
+                              only *)
   | XInvalidated _
   | XPreservesAllMemory    (* frees nothing *)
   | XPreservesAllMemoryX _ (* frees only the listed terms *)

@@ -69,15 +69,24 @@ val xpredicate_relates_return_to_arg: int -> xpredicate_t -> bool
     (e.g., a pointer variable). Guards are [XNotNull] and [XNull] of an
     argument; a null pointer constant (C11 6.3.2.3p3) is null; the address
     of a named object or function, an array, and a string literal are not
-    null. *)
-val eval_xguard: xpredicate_t -> CCHBasicTypes.exp list -> bool option
+    null. A guard [XRelationalExpr (op, arg n, NumConstant c)] is evaluated
+    with [intvalue], which gives the integer value of an argument expression
+    if it is known (a constant; default: unknown). *)
+val eval_xguard:
+  ?intvalue:(CCHBasicTypes.exp -> CHNumerical.numerical_t option)
+  -> xpredicate_t
+  -> CCHBasicTypes.exp list
+  -> bool option
 
 (** [resolve_xconditionals args preds] replaces each [XConditional (g, p)]
     in the postconditions [preds] of a call with arguments [args] by [p] if
     the guard [g] holds syntactically (see [eval_xguard]), and removes it
     otherwise (a postcondition that may not hold is not used). *)
 val resolve_xconditionals:
-  CCHBasicTypes.exp list -> xpredicate_t list -> xpredicate_t list
+  ?intvalue:(CCHBasicTypes.exp -> CHNumerical.numerical_t option)
+  -> CCHBasicTypes.exp list
+  -> xpredicate_t list
+  -> xpredicate_t list
 
 (** [captures_declaration_conflicts posts sides] returns the side effects
     [XCaptures (arg i, CapNone)] in [sides] that contradict a postcondition

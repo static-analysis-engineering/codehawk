@@ -124,8 +124,9 @@ open CCHLibTypes
 
     This attribute gives rise to the side effect (memory effect)
     [XFunctional]: the function modifies nothing, so it also frees nothing and
-    preserves null-termination. The dependence of the return value on the
-    arguments alone is not represented.
+    preserves null-termination; and [XConstFunction]: the return value
+    depends only on the values of the arguments (calls with equal argument
+    values return equal values, used for call terms [CallValue]).
  *)
 
 (** {3 format}

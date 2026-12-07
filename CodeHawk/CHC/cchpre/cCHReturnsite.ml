@@ -76,8 +76,15 @@ let create_pc_spos
       (ctxt: program_context_int)
       (exp: exp option): proof_obligation_int traceresult =
   let postcondition = id#get_xpredicate pcid in
+  let fname = pod#fdecls#functionname in
+  let errorposts =
+    if file_contract#has_function_contract fname then
+      (file_contract#get_function_contract fname)#get_error_postconditions
+    else
+      [] in
   let* pred =
-    xpredicate_to_po_predicate ~returnexp:exp pod#fdecls postcondition  in
+    contract_postcondition_to_po_predicate
+      ~returnexp:exp pod#fdecls errorposts postcondition in
   let spotype = ReturnsiteSPO (loc, ctxt, pred, postcondition) in
   Ok (mk_returnsite_spo pod spotype)
 

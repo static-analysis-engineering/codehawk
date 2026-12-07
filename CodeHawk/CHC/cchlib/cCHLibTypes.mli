@@ -468,6 +468,12 @@ type s_term_t =
   (** [MinValue (t1, t2)]: the minimum of the values of [t1] and [t2]; used,
       e.g., for the number of bytes read by strncpy from its source:
       min(n, nullterminator-pos(s2) + 1) (C11 7.24.2.4p2) *)
+  | CallValue of string * s_term_t list
+  (** [CallValue (f, args)]: the value returned by function [f] when called
+      with the values of [args]. Well-formed only if [f] is const
+      ([XConstFunction]: its result depends only on the values of its
+      arguments), so that the term denotes one value, independent of the
+      state and of the time of evaluation. *)
 
 (** Channels through which a value with the provenance of a pointer
     argument may leave a function (captures(i, C)): C is a subset of
@@ -527,6 +533,13 @@ type xpredicate_t =
 
   | XFunctional
   (** function has no observable side effects *)
+
+  | XConstFunction
+  (** the function is const (GCC const): it has no side effects
+      ([XFunctional]) and its return value depends only on the values of its
+      arguments (it reads no memory that may change: no globals other than
+      const-qualified ones, nothing through pointers). Calls with the same
+      argument values return the same value. *)
 
   | XInitialized of s_term_t
   (** lval denoted is initialized *)

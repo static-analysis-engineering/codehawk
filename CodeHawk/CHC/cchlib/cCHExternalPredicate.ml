@@ -195,6 +195,7 @@ let xpredicate_tag p =
   | XFormattedInput _  -> "fomatted-input"
   | XFreed _ -> "freed"
   | XFunctional -> "functional"
+  | XConstFunction -> "const-function"
   | XGlobalAddress _ -> "global-address"
   | XHeapAddress _ -> "heap-address"
   | XInitialized _ -> "initialized"
@@ -257,6 +258,7 @@ object (self)
     | ArgSizeOfType t -> tt t
     | ArithmeticExpr (_,t1,t2) -> begin tt t1; tt t2 end
     | MinValue (t1, t2) -> begin tt t1; tt t2 end
+    | CallValue (_, args) -> List.iter tt args
     | FormattedOutputSize t -> tt t
     | Region t -> tt t
     | ChoiceValue (optt1,optt2) ->
@@ -290,6 +292,7 @@ object (self)
     | XFalse -> ()
     | XFreed t -> wt 1 t
     | XFunctional ->  ()
+    | XConstFunction -> ()
     | XInitialized t -> wt 1  t
     | XInitializedRange (t1, t2) -> begin wt 1 t1; wt 2 t2 end
     | XInitializesExternalState (t1, t2) -> begin wt 1 t1; wt 2 t2 end
@@ -424,6 +427,12 @@ let rec s_term_to_pretty s =
          STR ", ";
          s_term_to_pretty t2;
          STR ")"]
+  | CallValue (f, args) ->
+     LBLOCK [
+         STR f;
+         STR "(";
+         pretty_print_list args s_term_to_pretty "" ", " "";
+         STR ")"]
   | ChoiceValue (opt1,opt2) ->
      LBLOCK [
          STR "choice(";
@@ -457,6 +466,7 @@ let rec xpredicate_to_pretty p =
   | XFormattedInput t -> namet "formatted-input" t
   | XFreed t -> namet "freed" t
   | XFunctional -> STR "functional"
+  | XConstFunction -> STR "const-function"
   | XGlobalAddress t -> namet "global-address" t
   | XHeapAddress t -> namet "heap-address" t
   | XInitialized t -> namet "initialized" t
@@ -596,6 +606,7 @@ let rec get_xpredicate_terms (pred:xpredicate_t) =
   match pred with
   | XFalse
     | XFunctional
+    | XConstFunction
     | XPreservesAllMemory
     | XPreservesNullTermination
     | XWritesErrno -> []
@@ -727,6 +738,7 @@ let rec s_term_to_dfs_string (t:s_term_t) =
   | RuntimeValue -> tag
   | ChoiceValue (opt1,opt2) -> tag ^ "," ^ (optdfs opt1) ^ "," ^ (optdfs opt2)
   | MinValue (t1, t2) -> String.concat "," [tag; tdfs t1; tdfs t2]
+  | CallValue (f, args) -> String.concat "," (tag :: f :: (List.map tdfs args))
 
 
 let rec xpredicate_to_dfs_string (p:xpredicate_t) =
@@ -737,6 +749,7 @@ let rec xpredicate_to_dfs_string (p:xpredicate_t) =
   match p with
   | XFalse
     | XFunctional
+    | XConstFunction
     | XPreservesAllMemory
     | XPreservesNullTermination
     | XWritesErrno -> tag
@@ -830,10 +843,29 @@ let rec syntactic_nullness (e: exp): bool option =
   | _ -> None
 
 
-let eval_xguard (guard: xpredicate_t) (args: exp list): bool option =
+let eval_xguard
+      ?(intvalue: exp -> numerical_t option = fun _ -> None)
+      (guard: xpredicate_t)
+      (args: exp list): bool option =
   let arg n =
     if n >= 1 && n <= List.length args then Some (List.nth args (n - 1)) else None in
+  let compare (op: binop) (v: numerical_t) (c: numerical_t): bool option =
+    match op with
+    | Eq -> Some (v#equal c)
+    | Ne -> Some (not (v#equal c))
+    | Lt -> Some (v#lt c)
+    | Le -> Some (v#leq c)
+    | Gt -> Some (v#gt c)
+    | Ge -> Some (v#geq c)
+    | _ -> None in
   match guard with
+  | XRelationalExpr (op, ArgValue (ParFormal n, ArgNoOffset), NumConstant c) ->
+     (match arg n with
+      | Some e ->
+         (match intvalue e with
+          | Some v -> compare op v c
+          | None -> None)
+      | None -> None)
   | XNotNull (ArgValue (ParFormal n, ArgNoOffset)) ->
      (match arg n with
       | Some e -> Option.map not (syntactic_nullness e)
@@ -845,11 +877,14 @@ let eval_xguard (guard: xpredicate_t) (args: exp list): bool option =
   | _ -> None
 
 
-let resolve_xconditionals (args: exp list) (preds: xpredicate_t list) =
+let resolve_xconditionals
+      ?(intvalue: exp -> numerical_t option = fun _ -> None)
+      (args: exp list)
+      (preds: xpredicate_t list) =
   List.filter_map (fun p ->
       match p with
       | XConditional (guard, q) ->
-         (match eval_xguard guard args with
+         (match eval_xguard ~intvalue guard args with
           | Some true -> Some q
           | _ -> None)
       | _ -> Some p) preds
@@ -963,6 +998,7 @@ let rec read_xml_term
        read_xml_apply ~lvars ~gvars node#getChildren params in
     begin
       match terms with
+      | _ when op = "call" -> CallValue (opnode#getAttribute "fname", terms)
       | [t] ->
 	begin
 	  match op with
@@ -1104,6 +1140,7 @@ let rec read_xml_xpredicate_apply
            match op with
            | "false" -> [XFalse]
            | "functional" -> [XFunctional]
+           | "const-function" -> [XConstFunction]
            | "writes-errno" -> [XWritesErrno]
            | "preserves-all-memory" -> [XPreservesAllMemory]
            | "preserves-null-termination" -> [XPreservesNullTermination]
@@ -1366,6 +1403,14 @@ let s_term_to_xmlx (params:(string * int) list) (t:s_term_t) =
     | Region t -> apply_term "region" [t]
     | RuntimeValue -> xmlElement "runtime-value"
     | MinValue (t1, t2) -> apply_term "min" [t1; t2]
+    | CallValue (f, args) ->
+       let aNode = xmlElement "apply" in
+       let cNode = xmlElement "call" in
+       begin
+         cNode#setAttribute "fname" f;
+         aNode#appendChildren (cNode :: (List.map aux args));
+         aNode
+       end
     | ChoiceValue  (opt1,opt2)  ->
        let tnode = xmlElement "choice" in
        begin
@@ -1435,6 +1480,7 @@ let write_xmlx_xpredicate
     | XFalse -> apply_term "false" []
     | XFreed _t -> apply_term "frees" []
     | XFunctional -> apply_term "functional" []
+    | XConstFunction -> apply_term "const-function" []
     | XInitialized t -> apply_term "initialized" [t]
     | XInitializedRange  (t1,t2) -> apply_term "initialized-range" [t1; t2]
     | XInputFormatString t ->
