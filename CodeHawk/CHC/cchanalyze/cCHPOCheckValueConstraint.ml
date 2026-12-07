@@ -170,6 +170,233 @@ object (self)
               self#xpr_safe op1 [inv#index] xpr (XConst (IntConst c2))
            | _ -> None) None vvalues
 
+  (* ------------------- contract postconditions ---------------------------- *)
+
+  (* the returned value r satisfies r op c: an error return, at which a
+     postcondition that holds in the success outcome only need not hold *)
+  method private error_return_safe (op: binop) (c: numerical_t) =
+    let invs = poq#get_invariants CCHPOPredicate.value_constraint_return_index in
+    let _ =
+      poq#set_diagnostic_invariants CCHPOPredicate.value_constraint_return_index in
+    let cx = num_constant_expr c in
+    let holds (x: xpr_t) (xop: xop_t) =
+      is_true (simplify_xpr (XOp (xop, [x; cx]))) in
+    List.fold_left (fun acc (inv: invariant_int) ->
+        match acc with
+        | Some _ -> acc
+        | None ->
+           let lb = inv#lower_bound_xpr in
+           let ub = inv#upper_bound_xpr in
+           let ok =
+             (match inv#expr with
+              | Some x -> holds x (binop_to_xop op)
+              | None -> false)
+             || (match (op, lb, ub) with
+                 | (Ne, _, Some u) when holds u XLt -> true
+                 | (Ne, Some l, _) when holds l XGt -> true
+                 | (Lt, _, Some u) -> holds u XLt
+                 | (Le, _, Some u) -> holds u XLe
+                 | (Gt, Some l, _) -> holds l XGt
+                 | (Ge, Some l, _) -> holds l XGe
+                 | _ -> false) in
+           if ok then
+             Some (DLocal [inv#index],
+                   "error return: the returned value satisfies "
+                   ^ (binop_to_print_string op) ^ " " ^ c#toString
+                   ^ "; the postcondition holds in the success outcome only")
+           else
+             None) None invs
+
+  (* x is the initial value of formal vid (the argument value) *)
+  method private is_initial_formal_value (vid: int) (x: xpr_t) =
+    let env = poq#env in
+    match x with
+    | XVar w when env#is_initial_parameter_value w ->
+       (match env#get_initial_parameter_vinfo w with
+        | (vinfo, NoOffset) -> vinfo.vid = vid
+        | _ -> false)
+    | _ -> false
+
+  (* the value of formal vid at this location is its initial value *)
+  method private formal_has_initial_value (vid: int) (argindex: int) =
+    if CCHSideEffect.is_unmodified_formal poq#fname vid then
+      Some []
+    else
+      List.fold_left (fun acc (inv: invariant_int) ->
+          match acc with
+          | Some _ -> acc
+          | None ->
+             match inv#expr with
+             | Some x when self#is_initial_formal_value vid x -> Some [inv#index]
+             | _ -> None) None (poq#get_invariants argindex)
+
+  (* the return value v of a call to the const function f with as argument
+     the initial value of formal vid: v = f(vid) at any point, as f is const
+     (its result depends only on its argument). The argument of the call is
+     the initial value of vid if its value, as recorded with v, is, or if
+     the argument expression is vid and vid is never modified. *)
+  method private call_term_value
+                   (f: string) (vid: int) (v: CHLanguage.variable_t) =
+    let env = poq#env in
+    if env#is_function_return_value v then
+      let callee = env#get_callvar_callee v in
+      if callee.vname = f then
+        let ctxt = env#get_callvar_context v in
+        let fname = poq#fname in
+        let scaffolding = CCHProofScaffolding.proof_scaffolding in
+        if scaffolding#has_direct_callsite fname ctxt then
+          let callsite = scaffolding#get_direct_callsite fname ctxt in
+          let rec strip e = match e with CastE (_, e1) -> strip e1 | _ -> e in
+          let argok =
+            (match env#get_callvar_args v with
+             | [Some xa] -> self#is_initial_formal_value vid xa
+             | _ -> false)
+            || (match List.map strip callsite#get_arguments with
+                | [Lval (Var (_, avid), NoOffset)] ->
+                   avid = vid && CCHSideEffect.is_unmodified_formal fname vid
+                | _ -> false) in
+          if argok
+             && List.exists (fun (p, _) ->
+                    p = CCHLibTypes.XConstFunction) callsite#get_sideassumes then
+            Some callee
+          else
+            None
+        else
+          None
+      else
+        None
+    else
+      None
+
+  (* e1 op f(a) for ( *formal).field e1 with an unmodified base pointer, and
+     a, the call-term argument, a formal with its initial value: established
+     if an upper bound of e1 is less than (or equal to) the return value of
+     a call to f with the same argument *)
+  method private call_term_relation_safe (rel: exp) =
+    match rel with
+    | BinOp ((Lt | Le) as op,
+             (Lval (Mem base, _) as e1),
+             CnApp (name, [Some (Lval (Var (_, avid), NoOffset))], _), _) ->
+       let basevid =
+         let rec strip e = match e with CastE (_, e1) -> strip e1 | _ -> e in
+         match strip base with
+         | Lval (Var (_, bvid), NoOffset) -> Some bvid
+         | _ -> None in
+       (match (CCHPOPredicate.call_term_function name, basevid) with
+        | (Some f, Some bvid)
+             when CCHSideEffect.is_unmodified_formal poq#fname bvid ->
+           (match self#formal_has_initial_value
+                    avid (CCHPOPredicate.value_constraint_rhs_index) with
+            | Some argdeps ->
+               let invs =
+                 poq#get_invariants CCHPOPredicate.value_constraint_lhs_index in
+               let _ =
+                 poq#set_diagnostic_invariants
+                   CCHPOPredicate.value_constraint_lhs_index in
+               (* x op v, directly, or for a constant x by the lower bound
+                  of v *)
+               let bound_ok (x: xpr_t) (v: CHLanguage.variable_t) =
+                 let diff_ok =
+                   (* x - v is a constant d with d op 0 *)
+                   match simplify_xpr (XOp (XMinus, [x; XVar v])) with
+                   | XConst (IntConst d) ->
+                      (match op with
+                       | Lt -> d#lt numerical_zero
+                       | Le -> d#leq numerical_zero
+                       | _ -> false)
+                   | _ -> false in
+                 if diff_ok
+                    || is_true
+                         (simplify_xpr (XOp (binop_to_xop op, [x; XVar v])))
+                 then
+                   Some []
+                 else
+                   match x with
+                   | XConst (IntConst _) ->
+                      List.fold_left (fun acc (vinv: invariant_int) ->
+                          match acc with
+                          | Some _ -> acc
+                          | None ->
+                             match vinv#lower_bound_xpr with
+                             | Some lb when
+                                    is_true
+                                      (simplify_xpr
+                                         (XOp (binop_to_xop op, [x; lb]))) ->
+                                Some [vinv#index]
+                             | _ -> None) None (poq#get_var_invariants v)
+                   | _ -> None in
+               (* the upper bound of e1: a disjunction of conjunctions of
+                  bounds; every disjunct must have a bound that satisfies the
+                  relation *)
+               let alternatives (inv: invariant_int) =
+                 match inv#upper_bound_xpr with
+                 | Some x -> Some [[x]]
+                 | None -> inv#pepr_upper_bound in
+               List.fold_left (fun acc (inv: invariant_int) ->
+                   match acc with
+                   | Some _ -> acc
+                   | None ->
+                      match alternatives inv with
+                      | None | Some [] -> None
+                      | Some alts ->
+                         let vars =
+                           List.sort_uniq (fun (a: CHLanguage.variable_t) b -> a#compare b)
+                             (List.concat_map variables_in_expr
+                                (List.concat alts)) in
+                         List.fold_left (fun acc2 v ->
+                             match acc2 with
+                             | Some _ -> acc2
+                             | None ->
+                                match self#call_term_value f avid v with
+                                | None -> None
+                                | Some callee ->
+                                   let altdeps =
+                                     List.map (fun alt ->
+                                         List.fold_left (fun a x ->
+                                             match a with
+                                             | Some _ -> a
+                                             | None -> bound_ok x v) None alt)
+                                       alts in
+                                   if List.for_all Option.is_some altdeps then
+                                     let deps =
+                                       List.sort_uniq Stdlib.compare
+                                         ((inv#index :: argdeps)
+                                          @ (List.concat_map Option.get altdeps)) in
+                                     Some
+                                       (DEnvC
+                                          (deps,
+                                           [PostAssumption
+                                              (callee.vid,
+                                               CCHLibTypes.XConstFunction)]),
+                                        "upper bound of " ^ (e2s e1) ^ " "
+                                        ^ (binop_to_print_string op) ^ " "
+                                        ^ (p2s v#toPretty)
+                                        ^ ", the result of a call of the const "
+                                        ^ "function " ^ f ^ " with the same "
+                                        ^ "argument")
+                                   else
+                                     None) None vars) None invs
+            | None -> None)
+        | _ -> None)
+    | _ -> None
+
+  method check_contract_post_safe =
+    let r =
+      match e with
+      | BinOp (LOr, BinOp (op, _, Const (CInt (i64, _, _)), _), rel, _) ->
+         (match self#error_return_safe op (mkNumericalFromInt64 i64) with
+          | Some r -> Some r
+          | None -> self#call_term_relation_safe rel)
+      | BinOp (_, _, CnApp _, _) -> self#call_term_relation_safe e
+      | _ -> None in
+    match r with
+    | Some (deps, msg) ->
+       begin
+         poq#record_safe_result deps msg;
+         true
+       end
+    | None -> false
+
   method check_safe =
     match e with
     | BinOp (op, Lval (Var (_vname, vid), NoOffset), Const (CInt (i64, _, _)), _)
@@ -634,4 +861,7 @@ let check_value_constraint (poq:po_query_int) (e:exp) =
   let invs = poq#get_invariants 1 in
   let _ = poq#set_diagnostic_invariants 1 in
   let checker = new value_constraint_checker_t poq e invs in
-  checker#check_safe || checker#check_violation || checker#check_delegation
+  checker#check_contract_post_safe
+  || checker#check_safe
+  || checker#check_violation
+  || checker#check_delegation
