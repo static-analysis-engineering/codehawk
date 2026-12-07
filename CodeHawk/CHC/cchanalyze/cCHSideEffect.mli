@@ -67,9 +67,32 @@ val record_capture_guarantees: fundec -> proof_obligation_int list -> unit
 val is_write_free: fundec -> bool
 
 
+(** [is_const_function fundec] is true if the function is write-free and its
+    result depends only on the values of its arguments: it reads only its
+    formals and locals (no globals, no memory through pointers). GCC const;
+    calls to it with equal argument values return equal values. Syntactic
+    and conservative. *)
+val is_const_function: fundec -> bool
+
+
 (** [record_functional_guarantee fundec] records [XFunctional] (modifies
     nothing) as a side-effect guarantee in the api of the function if it is
     write-free and not exported (an exported function's callers use its
     declared side effects). Callers skip the abstraction of the objects
-    addressed by the arguments, of the call frame, and of the globals. *)
+    addressed by the arguments, of the call frame, and of the globals. If the
+    function is also const ([is_const_function]), [XConstFunction] is
+    recorded as well. *)
 val record_functional_guarantee: fundec -> unit
+
+
+(** [record_unmodified_formals fundec] records the formals of the function
+    that keep their initial value throughout its execution: they are not
+    assigned (by assignment, as the result of a call, or as an output of
+    inline assembly), and their address is not taken. Syntactic. *)
+val record_unmodified_formals: fundec -> unit
+
+
+(** [is_unmodified_formal fname vid] is true if formal [vid] of function
+    [fname] was recorded by [record_unmodified_formals]: at every point of the
+    function its value is the value it had on entry, the argument value. *)
+val is_unmodified_formal: string -> int -> bool
