@@ -38,6 +38,24 @@
 	  </apply>
 	</math>
       </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>preg</ci>
+	    <ci>pmatch</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>string</ci>
+	    <ci>pmatch</ci>
+	  </apply>
+	</math>
+      </pre>
     </preconditions>
     <postconditions>
       <post>

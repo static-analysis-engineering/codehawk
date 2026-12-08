@@ -14,7 +14,17 @@
 	</pre>
       </par>
     </parameters>
-    <preconditions/>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>s</ci>
+	    <ci>stream</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
     <postconditions>
       <post>
 	<math>

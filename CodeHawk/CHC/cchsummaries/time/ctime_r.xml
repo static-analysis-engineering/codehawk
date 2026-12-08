@@ -18,6 +18,15 @@
 	  </apply>
 	</math>
       </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>clock</ci>
+	    <ci>buf</ci>
+	  </apply>
+	</math>
+      </pre>
     </preconditions>
     <postconditions>
       <post>

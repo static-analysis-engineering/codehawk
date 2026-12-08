@@ -20,6 +20,7 @@ jar -cf cchsummaries.jar \
     ltdl \
     mathcalls \
     mman \
+    mqueue \
     netdb \
     pcre \
     poll \
@@ -28,12 +29,15 @@ jar -cf cchsummaries.jar \
     pwd \
     regex \
     resource \
+    sched \
     select  \
+    semaphore \
     sendfile \
     signal \
     sigthread \
     socket \
     stat \
+    statvfs \
     stdio  \
     stdlib \
     string \

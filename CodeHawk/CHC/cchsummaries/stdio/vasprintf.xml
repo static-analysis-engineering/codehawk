@@ -16,7 +16,17 @@
       </par>
       <par name="ap" nr="3"/>
     </parameters>
-    <preconditions/>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>strp</ci>
+	    <ci>fmt</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
     <postconditions>
       <error-post>
 	<math>

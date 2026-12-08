@@ -14,7 +14,17 @@
 	</pre>
       </par>
     </parameters>
-    <preconditions/>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>tp</ci>
+	    <ci>tzp</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
     <postconditions>
       <post>
 	<math>
