@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 execlp: int execlp(const char *file, const char *arg0,
+       ...). file and arg0 must be null-terminated strings; the remaining
+       arguments must be null-terminated strings terminated by a null pointer
+       (variadic, NOT expressed). On success it does not return (the process
+       image is replaced); if it returns, the return value is -1. -->
+  <function-summary name="execlp">
+    <parameters>
+      <par name="file" nr="1">
+        <pre>
+          <deref-read-nt/>
+        </pre>
+      </par>
+      <par name="arg0" nr="2">
+        <pre>
+          <deref-read-nt/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>-1</cn>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>file</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>arg0</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

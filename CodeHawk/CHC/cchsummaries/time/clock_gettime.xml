@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 clock_gettime: int clock_gettime(clockid_t clock_id,
+       struct timespec *tp). On success *tp is set (tv_nsec in [0,
+       999999999], not expressed). Returns 0 on success, -1 (errno EINVAL) on
+       failure. -->
+  <function-summary name="clock_gettime">
+    <parameters>
+      <par name="clock_id" nr="1"/>
+      <par name="tp" nr="2">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+      <post>
+        <math>
+          <apply>
+            <initialized/>
+            <apply>
+              <addressed-value/>
+              <ci>tp</ci>
+            </apply>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>tp</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

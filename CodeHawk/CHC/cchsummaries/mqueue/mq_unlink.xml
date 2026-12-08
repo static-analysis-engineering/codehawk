@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 mq_unlink: int mq_unlink(const char *name). name must
+       be a null-terminated string. Returns 0 on success, -1 (errno EACCES,
+       ENAMETOOLONG, ENOENT) on failure. -->
+  <function-summary name="mq_unlink">
+    <parameters>
+      <par name="name" nr="1">
+	<pre>
+	  <deref-read-nt/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>name</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

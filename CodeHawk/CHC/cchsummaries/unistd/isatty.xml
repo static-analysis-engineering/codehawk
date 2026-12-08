@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 isatty: int isatty(int fildes). Returns 1 if fildes is
+       associated with a terminal, 0 otherwise (errno EBADF or ENOTTY). -->
+  <function-summary name="isatty">
+    <parameters>
+      <par name="fildes" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <geq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <leq/>
+            <return/>
+            <cn>1</cn>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

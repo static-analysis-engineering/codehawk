@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 sem_getvalue: int sem_getvalue(sem_t *restrict sem,
+       int *restrict sval). sem must refer to an initialized semaphore;
+       the state of the semaphore is not changed (const). On success
+       *sval is set (to the value, or 0 / a negative number when threads
+       are blocked); returns 0 on success, -1 (errno EINVAL) on failure. -->
+  <function-summary name="sem_getvalue">
+    <parameters>
+      <par name="sem" nr="1">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+      <par name="sval" nr="2">
+	<pre>
+	  <deref-write/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>sem</ci>
+	    <ci>sval</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <zero-negone/>
+      <post>
+	<math>
+	  <apply>
+	    <initialized/>
+	    <apply>
+	      <addressed-value/>
+	      <ci>sval</ci>
+	    </apply>
+	  </apply>
+	</math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>sem</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>sval</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

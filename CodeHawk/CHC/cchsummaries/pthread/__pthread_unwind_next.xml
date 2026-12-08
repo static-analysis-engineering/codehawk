@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- glibc internal: void __pthread_unwind_next(__pthread_unwind_buf_t
+       *buf), called by the expansion of pthread_cleanup_push after the
+       cleanup routine has run on cancellation; continues unwinding to the
+       next cleanup buffer (noreturn). It reads the chain saved in buf by
+       __pthread_register_cancel (deref-write: a valid object, see
+       __pthread_unregister_cancel). -->
+  <function-summary name="__pthread_unwind_next">
+    <parameters>
+      <par name="buf" nr="1">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <false/>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>buf</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

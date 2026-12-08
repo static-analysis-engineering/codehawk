@@ -23,6 +23,15 @@
 	  </apply>
 	</math>
       </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>s</ci>
+	    <ci>format</ci>
+	  </apply>
+	</math>
+      </pre>
     </preconditions>
     <postconditions>
       <post>

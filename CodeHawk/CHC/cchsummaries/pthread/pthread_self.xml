@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_self: pthread_t pthread_self(void). Returns the
+       thread ID of the calling thread; no errors are defined. Reads and
+       writes no memory. -->
+  <function-summary name="pthread_self">
+    <parameters/>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

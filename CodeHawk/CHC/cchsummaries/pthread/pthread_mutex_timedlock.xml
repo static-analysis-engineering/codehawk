@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_mutex_timedlock: int pthread_mutex_timedlock(
+       pthread_mutex_t *restrict mutex, const struct timespec *restrict
+       abstime). mutex must be initialized. abstime is required to be
+       readable (deref-read); POSIX needs it only when the mutex cannot be
+       locked immediately, so this is a sufficient condition. Errors include
+       ETIMEDOUT, EINVAL, EDEADLK. Returns 0 on success, an error number on
+       failure (no errno). -->
+  <function-summary name="pthread_mutex_timedlock">
+    <parameters>
+      <par name="mutex" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+      <par name="abstime" nr="2">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <no-overlap/>
+            <ci>mutex</ci>
+            <ci>abstime</ci>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>abstime</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>mutex</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

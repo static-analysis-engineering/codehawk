@@ -11,7 +11,17 @@
       </par>
       <par name="varargs" nr="3"/>
     </parameters>
-    <preconditions/>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>ptr</ci>
+	    <ci>template</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
     <postconditions>
       <error-post>
 	<math>

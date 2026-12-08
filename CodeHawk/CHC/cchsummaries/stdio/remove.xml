@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- C11 7.21.4.1 / POSIX.1-2017 remove: int remove(const char *path). path
+       must be a null-terminated string. Returns 0 on success; C11 only says
+       non-zero on failure, POSIX specifies -1 with errno. -->
+  <function-summary name="remove">
+    <parameters>
+      <par name="path" nr="1">
+        <pre>
+          <deref-read-nt/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>path</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

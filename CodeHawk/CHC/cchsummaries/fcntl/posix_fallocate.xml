@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 posix_fallocate: int posix_fallocate(int fd, off_t
+       offset, off_t len). Does not use errno: returns 0 on success and an
+       error number (EBADF, EFBIG, EINTR, EINVAL, EIO, ENODEV, ENOSPC,
+       ESPIPE, ...) on failure. An invalid offset or len (offset < 0,
+       len <= 0) is an EINVAL error, not undefined behavior. -->
+  <function-summary name="posix_fallocate">
+    <parameters>
+      <par name="fd" nr="1"/>
+      <par name="offset" nr="2"/>
+      <par name="len" nr="3"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <eq/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <gt/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

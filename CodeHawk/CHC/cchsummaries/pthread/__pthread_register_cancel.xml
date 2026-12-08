@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- glibc internal: void __pthread_register_cancel(__pthread_unwind_buf_t
+       *buf), called by the expansion of the pthread_cleanup_push macro
+       (pthread.h) with the address of the local __cancel_buf, after
+       __sigsetjmp has filled buf->__cancel_jmp_buf. It saves the current
+       cleanup chain in buf->__pad (nptl/cleanup_defer.c / libc-cleanup.c)
+       and links buf into the thread descriptor (THREAD_SETMEM(self,
+       cleanup_jmp_buf, buf)), so the pointer is retained (captures) until
+       the matching __pthread_unregister_cancel; on cancellation or
+       pthread_exit the unwinder longjmps through it (not modeled). -->
+  <function-summary name="__pthread_register_cancel">
+    <parameters>
+      <par name="buf" nr="1">
+	<pre>
+	  <deref-write/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>buf</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="all"/>
+            <ci>buf</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

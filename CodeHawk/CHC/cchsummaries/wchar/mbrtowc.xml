@@ -18,6 +18,33 @@
 	  </apply>
 	</math>
       </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>pwc</ci>
+	    <ci>s</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>pwc</ci>
+	    <ci>ps</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>s</ci>
+	    <ci>ps</ci>
+	  </apply>
+	</math>
+      </pre>
     </preconditions>
     <postconditions/>
     <sideeffects>

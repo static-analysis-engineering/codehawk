@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 mq_close: int mq_close(mqd_t mqdes). Returns 0 on
+       success, -1 (errno EBADF) on failure. The descriptor is no longer
+       valid after the call (invalidates, not checked). -->
+  <function-summary name="mq_close">
+    <parameters>
+      <par name="mqdes" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <invalidates/>
+	    <ci>mqdes</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -24,6 +24,15 @@
 	  </apply>
 	</math>
       </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>s</ci>
+	    <ci>stream</ci>
+	  </apply>
+	</math>
+      </pre>
     </preconditions>
     <postconditions>
       <post>

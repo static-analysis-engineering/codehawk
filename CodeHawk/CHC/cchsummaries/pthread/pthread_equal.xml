@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_equal: int pthread_equal(pthread_t t1, pthread_t
+       t2). Returns a non-zero value if the thread IDs are equal, 0
+       otherwise; no errors are defined. Reads and writes no memory. -->
+  <function-summary name="pthread_equal">
+    <parameters>
+      <par name="t1" nr="1"/>
+      <par name="t2" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

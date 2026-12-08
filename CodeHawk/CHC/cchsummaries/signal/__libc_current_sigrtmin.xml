@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- glibc: int __libc_current_sigrtmin(void), the value of the macro
+       SIGRTMIN (signal.h). On Linux/x86-64 the real-time signals are
+       __SIGRTMIN (32) .. __SIGRTMAX (64), of which glibc reserves the first
+       ones for internal use, so the value is in [32, 64]. No errors; reads
+       and writes no caller memory. -->
+  <function-summary name="__libc_current_sigrtmin">
+    <parameters/>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <geq/>
+            <return/>
+            <cn>32</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <leq/>
+            <return/>
+            <cn>64</cn>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_getschedparam: int
+       pthread_getschedparam(pthread_t thread, int *restrict policy, struct
+       sched_param *restrict param). On success *policy and *param are set.
+       Returns 0 on success, an error number on failure (no errno). -->
+  <function-summary name="pthread_getschedparam">
+    <parameters>
+      <par name="thread" nr="1"/>
+      <par name="policy" nr="2">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+      <par name="param" nr="3">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <no-overlap/>
+            <ci>policy</ci>
+            <ci>param</ci>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <initialized/>
+            <apply>
+              <addressed-value/>
+              <ci>policy</ci>
+            </apply>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <initialized/>
+            <apply>
+              <addressed-value/>
+              <ci>param</ci>
+            </apply>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>policy</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>param</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

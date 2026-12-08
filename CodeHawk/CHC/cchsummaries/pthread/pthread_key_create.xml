@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_key_create: int pthread_key_create(pthread_key_t
+       *key, void (*destructor)(void *)). On success *key is set. destructor
+       may be NULL; otherwise it is called at thread exit for non-NULL values
+       (an indirect call, not modeled). Returns 0 on success, an error number
+       on failure (no errno). -->
+  <function-summary name="pthread_key_create">
+    <parameters>
+      <par name="key" nr="1">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+      <par name="destructor" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <initialized/>
+            <apply>
+              <addressed-value/>
+              <ci>key</ci>
+            </apply>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>key</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 mq_timedreceive: as mq_receive, with an absolute
+       timeout const struct timespec *abs_timeout. abs_timeout is required
+       to be readable (deref-read); POSIX needs it only when the call would
+       block, so this is a sufficient condition. Additional errors
+       ETIMEDOUT, EINVAL. -->
+  <function-summary name="mq_timedreceive">
+    <parameters>
+      <par name="mqdes" nr="1"/>
+      <par name="msg_ptr" nr="2"/>
+      <par name="msg_len" nr="3"/>
+      <par name="msg_prio" nr="4">
+	<pre>
+	  <deref-write-null/>
+	</pre>
+      </par>
+      <par name="abs_timeout" nr="5">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <deref-write/>
+	    <ci>msg_ptr</ci>
+	    <apply>
+	      <byte-size/>
+	      <ci>msg_len</ci>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>msg_ptr</ci>
+	    <ci>msg_prio</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>msg_ptr</ci>
+	    <ci>abs_timeout</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>msg_prio</ci>
+	    <ci>abs_timeout</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <geq/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </post>
+      <!-- the message length is at most mq_msgsize, and msg_len less than
+           mq_msgsize fails with EMSGSIZE -->
+      <post>
+	<math>
+	  <apply>
+	    <leq/>
+	    <return/>
+	    <ci>msg_len</ci>
+	  </apply>
+	</math>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <eq/>
+	    <return/>
+	    <cn>-1</cn>
+	  </apply>
+	</math>
+      </error-post>
+      <post>
+	<math>
+	  <apply>
+	    <initialized-range/>
+	    <ci>msg_ptr</ci>
+	    <return/>
+	  </apply>
+	</math>
+      </post>
+      <post>
+	<math>
+	  <apply>
+	    <implies/>
+	    <apply>
+	      <not-null/>
+	      <ci>msg_prio</ci>
+	    </apply>
+	    <apply>
+	      <initialized/>
+	      <apply>
+		<addressed-value/>
+		<ci>msg_prio</ci>
+	      </apply>
+	    </apply>
+	  </apply>
+	</math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>abs_timeout</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>msg_ptr</ci>
+	    <ci>msg_len</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>msg_prio</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

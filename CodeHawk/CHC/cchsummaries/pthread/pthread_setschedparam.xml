@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_setschedparam: int
+       pthread_setschedparam(pthread_t thread, int policy, const struct
+       sched_param *param). *param is read. Returns 0 on success, an error
+       number on failure (no errno). -->
+  <function-summary name="pthread_setschedparam">
+    <parameters>
+      <par name="thread" nr="1"/>
+      <par name="policy" nr="2"/>
+      <par name="param" nr="3">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>param</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 clock_nanosleep: int clock_nanosleep(clockid_t clock_id,
+       int flags, const struct timespec *rqtp, struct timespec *rmtp).
+       Unlike nanosleep it does not use errno: it returns 0 on success and
+       an error number (EINTR, EINVAL, ENOTSUP) on failure. rmtp may be
+       NULL; it is written only for a relative sleep (flags without
+       TIMER_ABSTIME) interrupted by a signal, so there is no postcondition
+       on *rmtp. Cancellation point (not modeled). -->
+  <function-summary name="clock_nanosleep">
+    <parameters>
+      <par name="clock_id" nr="1"/>
+      <par name="flags" nr="2"/>
+      <par name="rqtp" nr="3">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+      <par name="rmtp" nr="4">
+	<pre>
+	  <deref-write-null/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <eq/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <gt/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>rqtp</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>rmtp</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

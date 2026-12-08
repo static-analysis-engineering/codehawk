@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- glibc internal: void __pthread_unregister_cancel(
+       __pthread_unwind_buf_t *buf), called by the expansion of the
+       pthread_cleanup_pop macro (pthread.h) with the buffer registered by
+       the matching __pthread_register_cancel. It restores the cleanup
+       chain saved in buf (reads buf, writes only the thread descriptor),
+       which ends the retention of buf started by
+       __pthread_register_cancel (not expressible: captures has no end).
+       It reads only the fields written by that call; the pairing is
+       guaranteed by the macros (POSIX: pthread_cleanup_push and
+       pthread_cleanup_pop are paired in the same lexical scope), so the
+       precondition is that buf is a valid object (deref-write), not that
+       all of *buf is initialized. -->
+  <function-summary name="__pthread_unregister_cancel">
+    <parameters>
+      <par name="buf" nr="1">
+	<pre>
+	  <deref-write/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>buf</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

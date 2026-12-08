@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_attr_setstack: int pthread_attr_setstack(
+       pthread_attr_t *attr, void *stackaddr, size_t stacksize). attr must be
+       initialized; stackaddr must designate storage of stacksize bytes,
+       which is used as the stack of every thread created with attr (POSIX:
+       the application must not use it otherwise while such a thread exists).
+       The pointer is retained in attr (captures). EINVAL for a too small or
+       misaligned stack. Returns 0 on success, an error number on failure (no
+       errno). -->
+  <function-summary name="pthread_attr_setstack">
+    <parameters>
+      <par name="attr" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+      <par name="stackaddr" nr="2"/>
+      <par name="stacksize" nr="3"/>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <deref-write/>
+            <ci>stackaddr</ci>
+            <apply>
+              <byte-size/>
+              <ci>stacksize</ci>
+            </apply>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>attr</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="all"/>
+            <ci>stackaddr</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

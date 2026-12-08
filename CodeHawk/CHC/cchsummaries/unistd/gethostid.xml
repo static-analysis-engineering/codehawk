@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 gethostid: long gethostid(void). Returns a 32-bit
+       identifier for the current host; no errors are defined. glibc
+       (sysdeps/unix/sysv/linux/gethostid.c) returns an int32_t value
+       (from /etc/hostid, or derived from the host address), so the return
+       value is in [MININT32, MAXINT32]. -->
+  <function-summary name="gethostid">
+    <parameters/>
+    <preconditions/>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <geq/>
+	    <return/>
+	    <ci>MININT32</ci>
+	  </apply>
+	</math>
+      </post>
+      <post>
+	<math>
+	  <apply>
+	    <leq/>
+	    <return/>
+	    <ci>MAXINT32</ci>
+	  </apply>
+	</math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

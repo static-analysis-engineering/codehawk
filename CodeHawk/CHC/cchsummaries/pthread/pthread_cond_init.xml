@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_cond_init: int pthread_cond_init(pthread_cond_t
+       *restrict cond, const pthread_condattr_t *restrict attr). attr may be
+       NULL (default attributes), otherwise it must be initialized. On
+       success *cond is initialized. Initializing an already initialized
+       condition variable is undefined (not expressed). Returns 0 on success,
+       an error number on failure (no errno). -->
+  <function-summary name="pthread_cond_init">
+    <parameters>
+      <par name="cond" nr="1">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+      <par name="attr" nr="2">
+        <pre>
+          <deref-read-null/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <no-overlap/>
+            <ci>cond</ci>
+            <ci>attr</ci>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <initialized/>
+            <apply>
+              <addressed-value/>
+              <ci>cond</ci>
+            </apply>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>attr</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>cond</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 clock_getres: int clock_getres(clockid_t clock_id, struct
+       timespec *res). res may be NULL; otherwise on success *res is set.
+       Returns 0 on success, -1 (errno EINVAL) on failure. -->
+  <function-summary name="clock_getres">
+    <parameters>
+      <par name="clock_id" nr="1"/>
+      <par name="res" nr="2">
+        <pre>
+          <deref-write-null/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+      <post>
+        <math>
+          <apply>
+            <implies/>
+            <apply>
+              <not-null/>
+              <ci>res</ci>
+            </apply>
+            <apply>
+              <initialized/>
+              <apply>
+                <addressed-value/>
+                <ci>res</ci>
+              </apply>
+            </apply>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>res</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

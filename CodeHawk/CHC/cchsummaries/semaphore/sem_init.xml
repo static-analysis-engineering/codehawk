@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 sem_init: int sem_init(sem_t *sem, int pshared,
+       unsigned value). Returns 0 on success, -1 (errno EINVAL: value >
+       SEM_VALUE_MAX; ENOSYS) on failure. Not expressed: initializing an
+       already initialized semaphore is undefined (POSIX sem_init,
+       RATIONALE / APPLICATION USAGE); no pointer to sem is retained by
+       the implementation (glibc: the object itself is the semaphore). -->
+  <function-summary name="sem_init">
+    <parameters>
+      <par name="sem" nr="1">
+	<pre>
+	  <deref-write/>
+	</pre>
+      </par>
+      <par name="pshared" nr="2"/>
+      <par name="value" nr="3"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+      <post>
+	<math>
+	  <apply>
+	    <initialized/>
+	    <apply>
+	      <addressed-value/>
+	      <ci>sem</ci>
+	    </apply>
+	  </apply>
+	</math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>sem</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

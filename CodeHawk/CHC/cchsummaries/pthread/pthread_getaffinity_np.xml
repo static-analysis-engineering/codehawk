@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- GNU extension pthread_getaffinity_np (pthread_getaffinity_np(3)): int
+       pthread_getaffinity_np(pthread_t thread, size_t cpusetsize, cpu_set_t
+       *cpuset). cpuset must be writable for cpusetsize bytes; on success all
+       cpusetsize bytes are set (glibc writes the kernel mask and clears the
+       rest). Returns 0 on success, an error number on failure (no errno). -->
+  <function-summary name="pthread_getaffinity_np">
+    <parameters>
+      <par name="thread" nr="1"/>
+      <par name="cpusetsize" nr="2"/>
+      <par name="cpuset" nr="3"/>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <deref-write/>
+            <ci>cpuset</ci>
+            <apply>
+              <byte-size/>
+              <ci>cpusetsize</ci>
+            </apply>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <initialized-range/>
+            <ci>cpuset</ci>
+            <ci>cpusetsize</ci>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>cpuset</ci>
+            <ci>cpusetsize</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

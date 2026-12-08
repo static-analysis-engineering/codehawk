@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_cond_wait: int pthread_cond_wait(pthread_cond_t
+       *restrict cond, pthread_mutex_t *restrict mutex). Both must be
+       initialized; mutex must be locked by the calling thread (not
+       expressed); it is released while waiting and locked again before
+       return. Cancellation point (not modeled). Returns 0 on success, an
+       error number on failure (no errno). -->
+  <function-summary name="pthread_cond_wait">
+    <parameters>
+      <par name="cond" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+      <par name="mutex" nr="2">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <no-overlap/>
+            <ci>cond</ci>
+            <ci>mutex</ci>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>cond</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>mutex</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

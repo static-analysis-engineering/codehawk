@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- glibc internal: int __sigsetjmp_cancel(struct __cancel_jmp_buf_tag
+       env[1], int savemask), an alias of __sigsetjmp (asm name), called by
+       the expansion of pthread_cleanup_push (pthread.h) with
+       __cancel_buf.__cancel_jmp_buf. It saves the calling environment in env
+       and returns 0; it returns again with a non-zero value when the thread
+       is cancelled or calls pthread_exit inside the cleanup region (the
+       unwinder longjmps through env; returns_twice, not modeled: both
+       outcomes are possible at every return, no postcondition). -->
+  <function-summary name="__sigsetjmp_cancel">
+    <parameters>
+      <par name="env" nr="1">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+      <par name="savemask" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>env</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 gethostname: int gethostname(char *name, size_t namelen).
+       name must be writable for namelen bytes. POSIX leaves it unspecified
+       whether a truncated name is null-terminated; glibc
+       (sysdeps/posix/gethostname.c, Linux via uname) fails with ENAMETOOLONG
+       when the name does not fit, and otherwise copies the terminating null,
+       but no null-termination postcondition is stated (POSIX). Returns 0 on
+       success, -1 on failure. -->
+  <function-summary name="gethostname">
+    <parameters>
+      <par name="name" nr="1"/>
+      <par name="namelen" nr="2"/>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <deref-write/>
+            <ci>name</ci>
+            <apply>
+              <byte-size/>
+              <ci>namelen</ci>
+            </apply>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>name</ci>
+            <ci>namelen</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

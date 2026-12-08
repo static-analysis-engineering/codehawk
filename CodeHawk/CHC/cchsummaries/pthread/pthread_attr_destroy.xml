@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_attr_destroy: int
+       pthread_attr_destroy(pthread_attr_t *attr). attr must be an
+       initialized object (deref-read); afterwards it is uninitialized until
+       it is reinitialized (invalidates, not checked). Returns 0 on success,
+       an error number on failure (no errno). The implementation may release
+       storage it allocated itself for the object (glibc: e.g. the cpuset
+       extension of pthread_attr_t); that storage is not reachable by the
+       program, so preserves-all-memory is stated for caller-visible memory. -->
+  <function-summary name="pthread_attr_destroy">
+    <parameters>
+      <par name="attr" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>attr</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <invalidates/>
+            <ci>attr</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

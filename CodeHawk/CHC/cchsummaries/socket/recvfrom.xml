@@ -67,6 +67,33 @@
 	  </apply>
 	</math>
       </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>buffer</ci>
+	    <ci>address</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>buffer</ci>
+	    <ci>address_len</ci>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>address</ci>
+	    <ci>address_len</ci>
+	  </apply>
+	</math>
+      </pre>
     </preconditions>
     <postconditions>
       <post>
