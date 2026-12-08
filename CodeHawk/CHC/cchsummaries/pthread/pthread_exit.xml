@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_exit: void pthread_exit(void *value_ptr).
+       Terminates the calling thread (does not return); cleanup handlers and
+       thread-specific data destructors run first (not modeled). value_ptr is
+       made available to a joining thread (captures); it must not point to an
+       object local to the exiting thread (POSIX APPLICATION USAGE). -->
+  <function-summary name="pthread_exit">
+    <parameters>
+      <par name="value_ptr" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <false/>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="all"/>
+            <ci>value_ptr</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

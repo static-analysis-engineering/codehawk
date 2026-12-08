@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_setspecific: int
+       pthread_setspecific(pthread_key_t key, const void *value). value is
+       not dereferenced; it is stored and returned by later calls of
+       pthread_getspecific (captures). Calling it with a key that was not
+       created or was deleted is undefined (not expressed). Returns 0 on
+       success, an error number on failure (no errno). -->
+  <function-summary name="pthread_setspecific">
+    <parameters>
+      <par name="key" nr="1"/>
+      <par name="value" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <captures channels="all"/>
+            <ci>value</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

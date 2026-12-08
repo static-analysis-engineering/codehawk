@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 rewinddir: void rewinddir(DIR *dirp). dirp must be an
+       open directory stream (deref-read; the DIR object is opaque); its
+       position is reset. No errors are defined. -->
+  <function-summary name="rewinddir">
+    <parameters>
+      <par name="dirp" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>dirp</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

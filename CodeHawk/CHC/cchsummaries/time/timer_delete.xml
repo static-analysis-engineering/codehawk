@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 timer_delete: int timer_delete(timer_t timerid). The
+       timer ID is no longer valid afterwards (invalidates, not checked).
+       Returns 0 on success, -1 (errno EINVAL) on failure. -->
+  <function-summary name="timer_delete">
+    <parameters>
+      <par name="timerid" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <invalidates/>
+            <ci>timerid</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

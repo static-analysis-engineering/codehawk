@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_getspecific: void
+       *pthread_getspecific(pthread_key_t key). Returns the value last stored
+       for key by the calling thread with pthread_setspecific, or NULL; no
+       errors are returned. Nothing is known about the returned pointer
+       beyond that. -->
+  <function-summary name="pthread_getspecific">
+    <parameters>
+      <par name="key" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions/>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

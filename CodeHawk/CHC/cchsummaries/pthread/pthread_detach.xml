@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_detach: int pthread_detach(pthread_t thread).
+       Detaching a thread that is already detached, or a thread ID that is
+       not valid, is undefined (not expressed). Returns 0 on success, an
+       error number on failure (no errno). -->
+  <function-summary name="pthread_detach">
+    <parameters>
+      <par name="thread" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

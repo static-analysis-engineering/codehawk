@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- GNU extension pthread_setaffinity_np (pthread_setaffinity_np(3)): int
+       pthread_setaffinity_np(pthread_t thread, size_t cpusetsize, const
+       cpu_set_t *cpuset). The first cpusetsize bytes of cpuset are read.
+       Returns 0 on success, an error number on failure (no errno). -->
+  <function-summary name="pthread_setaffinity_np">
+    <parameters>
+      <par name="thread" nr="1"/>
+      <par name="cpusetsize" nr="2"/>
+      <par name="cpuset" nr="3"/>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <deref-read/>
+            <ci>cpuset</ci>
+            <apply>
+              <byte-size/>
+              <ci>cpusetsize</ci>
+            </apply>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>cpuset</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

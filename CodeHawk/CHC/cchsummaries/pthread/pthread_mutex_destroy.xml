@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 pthread_mutex_destroy: int
+       pthread_mutex_destroy(pthread_mutex_t *mutex). mutex must refer to an
+       initialized object (operating on an uninitialized one is undefined),
+       expressed as deref-read. Returns 0 on success, an error number on
+       failure (no errno). Destroying a locked mutex or one referenced by
+       another thread is undefined (not expressed). Afterwards the object is
+       uninitialized (invalidates, not checked). -->
+  <function-summary name="pthread_mutex_destroy">
+    <parameters>
+      <par name="mutex" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <gt/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>mutex</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <invalidates/>
+            <ci>mutex</ci>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

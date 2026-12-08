@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 timer_settime: int timer_settime(timer_t timerid, int
+       flags, const struct itimerspec *restrict value, struct itimerspec
+       *restrict ovalue). *value is read; ovalue may be NULL, otherwise on
+       success it receives the previous setting. Returns 0 on success, -1
+       (errno EINVAL) on failure. -->
+  <function-summary name="timer_settime">
+    <parameters>
+      <par name="timerid" nr="1"/>
+      <par name="flags" nr="2"/>
+      <par name="value" nr="3">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+      <par name="ovalue" nr="4">
+        <pre>
+          <deref-write-null/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <no-overlap/>
+            <ci>value</ci>
+            <ci>ovalue</ci>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <zero-negone/>
+      <post>
+        <math>
+          <apply>
+            <implies/>
+            <apply>
+              <not-null/>
+              <ci>ovalue</ci>
+            </apply>
+            <apply>
+              <initialized/>
+              <apply>
+                <addressed-value/>
+                <ci>ovalue</ci>
+              </apply>
+            </apply>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>value</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>ovalue</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

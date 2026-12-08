@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 sigdelset: int sigdelset(sigset_t *set, int signo). set
+       must have been initialized by sigemptyset or sigfillset (POSIX
+       sigaddset / sigemptyset: required before any other use), expressed as
+       deref-read. Returns 0 on success, -1 (errno EINVAL: invalid signo) on
+       failure. -->
+  <function-summary name="sigdelset">
+    <parameters>
+      <par name="set" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+      <par name="signo" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>set</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

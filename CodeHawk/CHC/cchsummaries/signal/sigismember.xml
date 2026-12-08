@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 sigismember: int sigismember(const sigset_t *set, int
+       signo). set must be initialized (deref-read). Returns 1 if signo is a
+       member, 0 if not, -1 (errno EINVAL) on failure. -->
+  <function-summary name="sigismember">
+    <parameters>
+      <par name="set" nr="1">
+        <pre>
+          <deref-read/>
+        </pre>
+      </par>
+      <par name="signo" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+        <math>
+          <apply>
+            <geq/>
+            <return/>
+            <cn>0</cn>
+          </apply>
+        </math>
+      </post>
+      <post>
+        <math>
+          <apply>
+            <leq/>
+            <return/>
+            <cn>1</cn>
+          </apply>
+        </math>
+      </post>
+      <error-post>
+        <math>
+          <apply>
+            <eq/>
+            <return/>
+            <cn>-1</cn>
+          </apply>
+        </math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>set</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 14:00:00"/>
+  <!-- POSIX.1-2017 timer_create: int timer_create(clockid_t clockid, struct
+       sigevent *restrict evp, timer_t *restrict timerid). evp may be NULL;
+       otherwise *evp is read (its contents are copied; a pointer in
+       sigev_value is delivered later with the notification, and SIGEV_THREAD
+       notification functions are called indirectly: not modeled). On success
+       *timerid is set. Returns 0 on success, -1 (errno EAGAIN, EINVAL) on
+       failure. -->
+  <function-summary name="timer_create">
+    <parameters>
+      <par name="clockid" nr="1"/>
+      <par name="evp" nr="2">
+        <pre>
+          <deref-read-null/>
+        </pre>
+      </par>
+      <par name="timerid" nr="3">
+        <pre>
+          <deref-write/>
+        </pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+        <math>
+          <apply>
+            <no-overlap/>
+            <ci>evp</ci>
+            <ci>timerid</ci>
+          </apply>
+        </math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <zero-negone/>
+      <post>
+        <math>
+          <apply>
+            <initialized/>
+            <apply>
+              <addressed-value/>
+              <ci>timerid</ci>
+            </apply>
+          </apply>
+        </math>
+      </post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+        <math>
+          <apply>
+            <const/>
+            <ci>evp</ci>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <preserves-all-memory/>
+          </apply>
+        </math>
+      </sideeffect>
+      <sideeffect>
+        <math>
+          <apply>
+            <block-write/>
+            <ci>timerid</ci>
+            <runtime-value/>
+          </apply>
+        </math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>
