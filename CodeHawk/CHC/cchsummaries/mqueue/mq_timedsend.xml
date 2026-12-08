@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 mq_timedsend: int mq_timedsend(mqd_t mqdes,
+       const char *msg_ptr, size_t msg_len, unsigned msg_prio,
+       const struct timespec *abs_timeout). The first msg_len bytes of
+       msg_ptr are read. abs_timeout is required to be readable
+       (deref-read); POSIX needs it only when the call would block, so this
+       is a sufficient condition. Returns 0 on success, -1 (errno EAGAIN,
+       EBADF, EINTR, EINVAL, EMSGSIZE, ETIMEDOUT) on failure. Cancellation
+       point (not modeled). -->
+  <function-summary name="mq_timedsend">
+    <parameters>
+      <par name="mqdes" nr="1"/>
+      <par name="msg_ptr" nr="2"/>
+      <par name="msg_len" nr="3"/>
+      <par name="msg_prio" nr="4"/>
+      <par name="abs_timeout" nr="5">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <deref-read/>
+	    <ci>msg_ptr</ci>
+	    <apply>
+	      <byte-size/>
+	      <ci>msg_len</ci>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>msg_ptr</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>abs_timeout</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

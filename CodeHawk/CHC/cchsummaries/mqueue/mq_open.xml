@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 mq_open: mqd_t mq_open(const char *name, int oflag,
+       ...). name must be a null-terminated string. With O_CREAT two more
+       arguments follow (mode_t mode, struct mq_attr *attr); attr may be
+       NULL, otherwise it must be readable. That condition on the variadic
+       argument is NOT expressed (summaries name only declared parameters).
+       Returns a message queue descriptor (Linux: mqd_t is int, a file
+       descriptor, so >= 0) on success, (mqd_t)-1 on failure. -->
+  <function-summary name="mq_open">
+    <parameters>
+      <par name="name" nr="1">
+	<pre>
+	  <deref-read-nt/>
+	</pre>
+      </par>
+      <par name="oflag" nr="2"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <geq/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <eq/>
+	    <return/>
+	    <cn>-1</cn>
+	  </apply>
+	</math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>name</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

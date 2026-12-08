@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 sem_timedwait: int sem_timedwait(sem_t *restrict sem,
+       const struct timespec *restrict abstime). sem must refer to an
+       initialized semaphore. abstime is required to be readable
+       (deref-read); POSIX needs it only when the call would block, so
+       this is a sufficient condition (a NULL abstime is undefined in the
+       blocking case). Returns 0 on success, -1 (errno EINVAL, ETIMEDOUT,
+       EINTR, EDEADLK) on failure. Cancellation point (not modeled). -->
+  <function-summary name="sem_timedwait">
+    <parameters>
+      <par name="sem" nr="1">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+      <par name="abstime" nr="2">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions>
+      <pre>
+	<math>
+	  <apply>
+	    <no-overlap/>
+	    <ci>sem</ci>
+	    <ci>abstime</ci>
+	  </apply>
+	</math>
+      </pre>
+    </preconditions>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <const/>
+	    <ci>abstime</ci>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>sem</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

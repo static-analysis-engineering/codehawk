@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 sched_get_priority_max: int sched_get_priority_max(int
+       policy). Returns the max priority of policy, or -1 (errno EINVAL)
+       on failure. POSIX does not bound the success value; the bound
+       return >= 0 is Linux (sched(7): 1..99 for SCHED_FIFO/SCHED_RR, 0
+       for the other policies), the target of this summary library. Reads
+       no caller memory and writes none (except errno). -->
+  <function-summary name="sched_get_priority_max">
+    <parameters>
+      <par name="policy" nr="1"/>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <post>
+	<math>
+	  <apply>
+	    <geq/>
+	    <return/>
+	    <cn>0</cn>
+	  </apply>
+	</math>
+      </post>
+      <error-post>
+	<math>
+	  <apply>
+	    <eq/>
+	    <return/>
+	    <cn>-1</cn>
+	  </apply>
+	</math>
+      </error-post>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>

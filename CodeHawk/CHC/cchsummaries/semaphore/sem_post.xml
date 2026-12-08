@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codehawk-summary-file>
+  <header date="2026-12-07 10:00:00"/>
+  <!-- POSIX.1-2017 sem_post: int sem_post(sem_t *sem). sem must refer to an
+       initialized semaphore (the effect on an uninitialized one is
+       undefined, POSIX sem_destroy/sem_init), expressed as deref-read.
+       Returns 0 on success, -1 (errno EINVAL, EOVERFLOW) on failure.
+       Async-signal-safe. -->
+  <function-summary name="sem_post">
+    <parameters>
+      <par name="sem" nr="1">
+	<pre>
+	  <deref-read/>
+	</pre>
+      </par>
+    </parameters>
+    <preconditions/>
+    <postconditions>
+      <zero-negone/>
+    </postconditions>
+    <sideeffects>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <preserves-all-memory/>
+	  </apply>
+	</math>
+      </sideeffect>
+      <sideeffect>
+	<math>
+	  <apply>
+	    <block-write/>
+	    <ci>sem</ci>
+	    <runtime-value/>
+	  </apply>
+	</math>
+      </sideeffect>
+    </sideeffects>
+  </function-summary>
+</codehawk-summary-file>
