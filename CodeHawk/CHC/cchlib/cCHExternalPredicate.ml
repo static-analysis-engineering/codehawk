@@ -1078,9 +1078,9 @@ let read_xml_instr
 (* [read_xml_xpredicate_apply node appnode]: the predicate(s) of the apply
    element [appnode] (a child of [node], used for error messages). An
    [implies] apply has two apply children, a guard (not-null or null of a
-   term) and a predicate; it gives an XConditional for each predicate that
-   the second apply denotes (e.g., deref-read: initialized-range and
-   not-null). *)
+   term, or a comparison of a parameter with a constant) and a predicate;
+   it gives an XConditional for each predicate that the second apply denotes
+   (e.g., deref-read: initialized-range and not-null). *)
 let rec read_xml_xpredicate_apply
       (node:xml_element_int)
       (appnode:xml_element_int)
@@ -1093,12 +1093,16 @@ let rec read_xml_xpredicate_apply
      let guard =
        match read_xml_xpredicate_apply node guardnode ~gvars params with
        | [ (XNotNull _ | XNull _) as g ] -> g
+       | [ XRelationalExpr
+             ((Eq | Ne | Lt | Le | Gt | Ge),
+              ArgValue (ParFormal _, ArgNoOffset), NumConstant _) as g ] -> g
        | _ ->
           raise_error
             appnode
             (LBLOCK [
                  STR "read_xml_xpredicate: the guard of implies must be ";
-                 STR "not-null or null of a term"]) in
+                 STR "not-null or null of a term, or a comparison of a ";
+                 STR "parameter with a constant"]) in
      let preds =
        match prednodes with
        | [prednode] -> read_xml_xpredicate_apply node prednode ~gvars params

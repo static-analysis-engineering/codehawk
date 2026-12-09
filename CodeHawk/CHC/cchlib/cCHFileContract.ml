@@ -697,10 +697,36 @@ object (self)
        let gvarcontract = self#add_globalvar_contract gvar.vname in
        List.iter (attribute_update_globalvar_contract gvarcontract) attrs
 
+  (* [single_object_param ftype i]: the (1-based) parameter i of the function
+     type ftype is a pointer to a complete object type (constant byte size),
+     the extent of an access attribute without size-index (gcc: one object
+     of the referenced type); false for void *, incomplete, and unknown
+     types. *)
+  method private single_object_param (ftype: typ) (i: int): bool =
+    let fargs =
+      match ftype with
+      | TFun (_, Some fargs, _, _)
+        | TPtr (TFun (_, Some fargs, _, _), _) -> fargs
+      | _ -> [] in
+    match List.nth_opt fargs (i - 1) with
+    | Some (_, t, _) ->
+       (match file_environment#get_type_unrolled t with
+        | TPtr (tgt, _) ->
+           (match file_environment#get_type_unrolled tgt with
+            | TVoid _ | TFun _ -> false
+            | tgt ->
+               (match CCHTypesSize.byte_size_of_typ file_environment tgt with
+                | XprTypes.XConst (XprTypes.IntConst n) ->
+                   n#gt CHNumerical.numerical_zero
+                | _ -> false))
+        | _ -> false)
+    | None -> false
+
   method private add_function_attribute_conditions
                    (vinfo: varinfo) (attr: attribute) =
     let (xpre, xpost, xside) =
-      convert_attribute_to_function_conditions vinfo.vname attr in
+      convert_attribute_to_function_conditions
+        ~single_object:(self#single_object_param vinfo.vtype) vinfo.vname attr in
     let xerr = convert_attribute_to_error_postconditions vinfo.vname attr in
     let logx kind x =
       log_diagnostics_result
@@ -841,7 +867,9 @@ object (self)
       if List.exists is_exported_attribute attrs then
         H.replace exportedfunctions fn.vname () in
     let conditions =
-      List.map (convert_attribute_to_function_conditions fn.vname) attrs in
+      List.map
+        (convert_attribute_to_function_conditions
+           ~single_object:(self#single_object_param fn.vtype) fn.vname) attrs in
     let arraypre =
       match fn.vtype with
       | TFun (_, fargs, _, _) ->
