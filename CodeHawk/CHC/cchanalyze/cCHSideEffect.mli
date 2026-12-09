@@ -84,15 +84,3 @@ val is_const_function: fundec -> bool
     recorded as well. *)
 val record_functional_guarantee: fundec -> unit
 
-
-(** [record_unmodified_formals fundec] records the formals of the function
-    that keep their initial value throughout its execution: they are not
-    assigned (by assignment, as the result of a call, or as an output of
-    inline assembly), and their address is not taken. Syntactic. *)
-val record_unmodified_formals: fundec -> unit
-
-
-(** [is_unmodified_formal fname vid] is true if formal [vid] of function
-    [fname] was recorded by [record_unmodified_formals]: at every point of the
-    function its value is the value it had on entry, the argument value. *)
-val is_unmodified_formal: string -> int -> bool
