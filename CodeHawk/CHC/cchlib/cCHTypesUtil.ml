@@ -834,6 +834,29 @@ let int_fits_kind (num:numerical_t) (target_ik:ikind) =
   num#leq (get_safe_upperbound target_ik) && num#geq (get_safe_lowerbound target_ik)
 
 
+(* The integer value of an expression that is a constant (integer,
+   character, or enumeration constant, possibly negated or cast), if it is
+   representable in every type it is cast to (casts that change the value
+   are not modeled); None otherwise. *)
+let rec constant_arg_value (e: exp): numerical_t option =
+  match e with
+  | Const (CInt (i64, ik, _)) ->
+     Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
+  | Const (CChr c) -> Some (mkNumerical (Char.code c))
+  | Const (CEnum (e1, _, _)) -> constant_arg_value e1
+  | UnOp (Neg, e1, _) -> Option.map (fun v -> v#neg) (constant_arg_value e1)
+  | CastE (ty, e1) ->
+     (match (constant_arg_value e1, fenv#get_type_unrolled ty) with
+      | (Some v, TInt (ik, _)) ->
+         if v#geq (get_safe_lowerbound ik) && v#leq (get_safe_upperbound ik)
+         then
+           Some v
+         else
+           None
+      | _ -> None)
+  | _ -> None
+
+
 (* TODO: determine min/max values for the floating number kinds *)
 let float_fits_kind (f:float) (_target_f:fkind) =
   f < float_of_string "3.402823E38"
