@@ -819,6 +819,24 @@ object (self)
            | _ -> acc) [] assumptions
     | _ -> []
 
+  (* the delegated conditions of an exported function as dependencies on
+     the declared preconditions that cover them (identity otherwise) *)
+  method private cover_api_assumptions (deps: dependencies_t) =
+    let cover pred =
+      match fApi#covering_contract_precondition pred with
+      | Some d -> d
+      | None -> pred in
+    match deps with
+    | DEnvC (invs, assumptions) ->
+       DEnvC
+         (invs,
+          List.map (fun a ->
+              match a with
+              | ApiAssumption pred -> ApiAssumption (cover pred)
+              | GlobalApiAssumption pred -> GlobalApiAssumption (cover pred)
+              | _ -> a) assumptions)
+    | _ -> deps
+
   method private set_missing_precondition_diagnostic
                    ?(site: (string * int * string) option = None)
                    (preds: po_predicate_t list) =
@@ -838,6 +856,7 @@ object (self)
     | (_ :: _) as missing ->
        self#set_missing_precondition_diagnostic ~site missing
     | [] ->
+    let deps = self#cover_api_assumptions deps in
     let _ = match deps with
       | DEnvC (_, assumptions) ->
          let (ppos, spos) = self#get_ppos_spos in
@@ -870,12 +889,13 @@ object (self)
            ?(isglobal=false)
            (pred:po_predicate_t)
            (invs:int list): bool =
-    if not (fApi#is_api_assumption_allowed pred) then
+    match fApi#covering_contract_precondition pred with
+    | None ->
       begin
         self#set_missing_precondition_diagnostic ~site [pred];
         false
       end
-    else
+    | Some pred ->
     let (ppos, spos) = self#get_ppos_spos in
     let apred' = fApi#add_api_assumption ~isfile ~isglobal ~ppos ~spos pred in
     match apred' with
