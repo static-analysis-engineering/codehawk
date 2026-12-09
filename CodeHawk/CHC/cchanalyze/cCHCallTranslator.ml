@@ -197,27 +197,7 @@ let get_postconditions
        end
 
 
-(* The integer value of an argument expression that is a constant
-   (integer, character, or enumeration constant, possibly negated or cast),
-   if it is representable in every type it is cast to (casts that change the
-   value are not modeled); None otherwise. *)
-let rec constant_arg_value (e: exp): numerical_t option =
-  match e with
-  | Const (CInt (i64, ik, _)) ->
-     Some (mkNumerical_big (CCHBasicUtil.cint_to_big i64 ik))
-  | Const (CChr c) -> Some (mkNumerical (Char.code c))
-  | Const (CEnum (e1, _, _)) -> constant_arg_value e1
-  | UnOp (Neg, e1, _) -> Option.map (fun v -> v#neg) (constant_arg_value e1)
-  | CastE (ty, e1) ->
-     (match (constant_arg_value e1, fenv#get_type_unrolled ty) with
-      | (Some v, TInt (ik, _)) ->
-         if v#geq (CCHTypesUtil.get_safe_lowerbound ik)
-            && v#leq (CCHTypesUtil.get_safe_upperbound ik) then
-           Some v
-         else
-           None
-      | _ -> None)
-  | _ -> None
+let constant_arg_value = CCHTypesUtil.constant_arg_value
 
 
 (* The postconditions of a call with arguments [args]: a conditional
@@ -2471,17 +2451,20 @@ object (self)
                      if v#isTmp then
                        []
                      else
-                       let (priorindex, priorcopy) =
+                       let prior =
                          match cond with
-                         | CCHPostInitializedSymbol.Always -> (-1, [])
+                         | CCHPostInitializedSymbol.Always -> None
                          | _ ->
                             (* the state of the location before the call,
                                kept for the error outcome *)
-                            let prior =
-                              env#mk_augmentation_variable
-                                ("$outparam-prior$"
-                                 ^ (string_of_int v#getName#getSeqNumber))
-                                "outparam_prior" ictxt SYM_VAR_TYPE in
+                            Some (env#mk_augmentation_variable
+                                    ("$outparam-prior$"
+                                     ^ (string_of_int v#getName#getSeqNumber))
+                                    "outparam_prior" ictxt SYM_VAR_TYPE) in
+                       let (priorindex, priorcopy) =
+                         match prior with
+                         | None -> (-1, [])
+                         | Some prior ->
                             (prior#getName#getSeqNumber,
                              [make_c_cmd (ASSIGN_SYM (prior, SYM_VAR v))]) in
                        let sym =
@@ -2494,6 +2477,9 @@ object (self)
                              pi_prior_index = priorindex;
                              pi_condition = cond;
                              pi_field = field } in
+                       let _ =
+                         Option.iter
+                           (env#register_conditional_outparam v sym) prior in
                        priorcopy @ [make_c_cmd (ASSIGN_SYM (v, SYM sym))])
                    (leaves 0 lval))
               | _ -> []) outparams
@@ -2562,6 +2548,7 @@ object (self)
                       pi_prior_index = prior#getName#getSeqNumber;
                       pi_condition = CCHPostInitializedSymbol.InRange (Some k, None);
                       pi_field = None } in
+                let _ = env#register_conditional_outparam v sym prior in
                 [make_c_cmd (ASSIGN_SYM (prior, SYM_VAR v));
                  make_c_cmd (ASSIGN_SYM (v, SYM sym))]) args)
 

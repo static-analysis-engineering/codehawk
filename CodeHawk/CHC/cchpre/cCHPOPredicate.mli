@@ -112,15 +112,59 @@ val po_predicate_to_xpredicate:
 
 val s_offset_to_offset: typ -> s_offset_t -> offset traceresult
 
+(** Name of the term [CnApp (initial_value_term, [Some (Lval (Var v))], t)]:
+    the value of formal [v] on entry to the function (the argument value),
+    used at return sites for formals that may be modified. *)
+val initial_value_term: string
+
+(** [initial_value_formal e] is [Some (vname, vid)] if [e] is the initial
+    value term of formal [vid]. *)
+val initial_value_formal: exp -> (string * int) option
+
+(** [sterm_to_exp ~returnexp ~entryvalue fdecls t] instantiates the term [t]
+    with the formals of [fdecls] (and [returnexp] for the return value).
+    With [entryvalue] (at return sites), a formal that is not known to be
+    unmodified ({!CCHUnmodifiedFormals.is_unmodified_formal}) is
+    instantiated with its initial value term; a field of such a formal is
+    not supported (error). *)
 val sterm_to_exp:
-  ?returnexp:exp option -> cfundeclarations_int -> s_term_t -> exp traceresult
+  ?returnexp:exp option
+  -> ?entryvalue:bool
+  -> cfundeclarations_int
+  -> s_term_t
+  -> exp traceresult
 
 val xpredicate_to_po_predicate:
   ?returnexp:exp option
+  -> ?entryvalue:bool
   -> cfundeclarations_int
   -> xpredicate_t
   -> po_predicate_t traceresult
 
+
+(** [xpredicate_to_contract_po_predicates fdecls p] are the proof-obligation
+    predicates of the declared precondition [p] of the function with
+    declarations [fdecls], instantiated with its formals, as they are checked
+    at its call sites: a buffer or initialized range with an index-size or
+    byte-size length gives ptr-upper-bound (and initialized-range for a
+    character target type), plus the predicate of
+    {!xpredicate_to_po_predicate} if it exists. A plain length (bytes for
+    [T a\[static N\]]) is not expanded. *)
+val xpredicate_to_contract_po_predicates:
+  cfundeclarations_int -> xpredicate_t -> po_predicate_t list traceresult
+
+(** [po_predicate_implies d p] is true if the declared precondition [d]
+    implies the condition [p] (e.g., delegated by the function to its api):
+    ptr-upper-bound and initialized-range of the same pointer (and the same
+    target type, ignoring qualifiers) with a length of [p] that is at most
+    the length of [d] (constants compared by value, value-preserving casts
+    ignored; [min(a2, x) <= min(a1, x)] for [a2 <= a1]); for ptr-upper-bound
+    with different target types, constant lengths compared in bytes
+    ([l2 * sizeof(t2) <= l1 * sizeof(t1)], complete types only); not-null of
+    the same pointer; ptr-upper-bound-deref of element k (constant) by a
+    declared ptr-upper-bound with a constant length, in bytes
+    ([(k+1) * sizeof(t2) <= l1 * sizeof(t1)]). Sufficient, not complete. *)
+val po_predicate_implies: po_predicate_t -> po_predicate_t -> bool
 
 (** [contract_postcondition_to_po_predicate ~returnexp fdecls errorposts p]
     is the predicate to be checked at a return site with returned expression
@@ -131,7 +175,10 @@ val xpredicate_to_po_predicate:
     [return op' c], it is [value-constraint((r op' c) || (( *arg_n).f op t))]
     for the returned expression [r]. Otherwise as
     {!xpredicate_to_po_predicate} (the postcondition is required at every
-    return, which is stronger). *)
+    return, which is stronger). The arguments of the call are denoted by the
+    values of the formals on entry: a formal that may be modified in the
+    body is instantiated with its initial value term (see {!sterm_to_exp},
+    issue 111). *)
 val contract_postcondition_to_po_predicate:
   ?returnexp:exp option
   -> cfundeclarations_int

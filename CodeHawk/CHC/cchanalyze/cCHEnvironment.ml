@@ -741,6 +741,22 @@ object(self)
   method get_errno_write_vars =
     H.to_seq_values errno_write_variables |> List.of_seq
 
+  (* locations assigned a conditional post-initialized symbol:
+     (location variable, symbol, prior-state variable), in translation
+     order; unique per (variable, symbol) *)
+  val mutable conditional_outparams: (variable_t * symbol_t * variable_t) list = []
+
+  method register_conditional_outparam
+           (v: variable_t) (sym: symbol_t) (prior: variable_t) =
+    if List.exists (fun (v', s', _) ->
+           v'#equal v && s'#getBaseName = sym#getBaseName
+           && s'#getAttributes = sym#getAttributes) conditional_outparams then
+      ()
+    else
+      conditional_outparams <- conditional_outparams @ [(v, sym, prior)]
+
+  method get_conditional_outparams = conditional_outparams
+
   method mk_initial_value (v:variable_t) (t:typ) (vt:variable_type_t) =
     let aVal = vmgr#mk_initial_value v t in
     self#add_chifvar aVal vt
@@ -892,6 +908,18 @@ object(self)
      variable (mk_program_var, translate_lval); the memory variable is also
      initialized with the initial value (C11 6.9.1p9), next to the local
      variable. *)
+  (* the initial-value variable of a scalar (non-pointer, non-aggregate)
+     formal, as created by register_formal (unrolled type); None for
+     pointers (whose entry value is a memory address) and aggregates *)
+  method get_scalar_formal_initial_value
+           (vinfo: varinfo) (vt: variable_type_t): variable_t option =
+    match file_environment#get_type_unrolled vinfo.vtype with
+    | TPtr _ | TComp _ | TArray _ | TFun _ | TVoid _ | TBuiltin_va_list _ -> None
+    | t ->
+       let cVar = vmgr#mk_local_variable vinfo NoOffset in
+       let chifvar = self#add_chifvar cVar vt in
+       Some (self#mk_initial_value chifvar t vt)
+
   method private register_formal (vinfo:varinfo) (vt:variable_type_t) =
     let with_memvar offset t ((name, ty, _chifvar, vInit) as entry) =
       if vinfo.vaddrof then

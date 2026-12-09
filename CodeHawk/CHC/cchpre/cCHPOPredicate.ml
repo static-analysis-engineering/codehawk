@@ -1463,11 +1463,22 @@ let rec s_offset_to_offset (tgttype: typ) (s: s_offset_t): offset traceresult =
             ^ (p2s (typ_to_pretty tgttype))]
 
 
+let initial_value_term = "initial-value"
+
+
+let initial_value_formal (e: exp): (string * int) option =
+  match e with
+  | CnApp (name, [Some (Lval (Var (vname, vid), NoOffset))], _)
+       when name = initial_value_term -> Some (vname, vid)
+  | _ -> None
+
+
 let rec sterm_to_exp
           ?(returnexp: exp option = None)
+          ?(entryvalue = false)
           (fdecls: cfundeclarations_int)
           (t: s_term_t): exp traceresult =
-  let te = sterm_to_exp ~returnexp fdecls in
+  let te = sterm_to_exp ~returnexp ~entryvalue fdecls in
   match t with
   | ReturnValue ->
      (match returnexp with
@@ -1480,7 +1491,22 @@ let rec sterm_to_exp
   | ArgValue (ParFormal n, soff) ->
      let vinfo = fdecls#get_formal n in
      let* offset = s_offset_to_offset vinfo.vtype soff in
-     Ok (Lval (Var (vinfo.vname, vinfo.vid), offset))
+     let lval = (Var (vinfo.vname, vinfo.vid), offset) in
+     (* at a return site the term denotes the argument value: the value of
+        the formal on entry, the formal itself only if it is never modified *)
+     if entryvalue
+        && not (CCHUnmodifiedFormals.is_unmodified_formal
+                  fdecls#functionname vinfo.vid) then
+       (match offset with
+        | NoOffset ->
+           Ok (CnApp (initial_value_term, [Some (Lval lval)], vinfo.vtype))
+        | _ ->
+           Error [
+               (elocm __LINE__) ^ fdecls#functionname ^ ":sterm_to_exp";
+               "initial value of a field of a modified formal not supported: "
+               ^ (p2s (s_term_to_pretty t))])
+     else
+       Ok (Lval lval)
   | ArgValue (ParGlobal name, soff) ->
      let vinfo = file_environment#get_globalvar_by_name name in
      let* offset = s_offset_to_offset vinfo.vtype soff in
@@ -1522,9 +1548,10 @@ let rec sterm_to_exp
 
 let xpredicate_to_po_predicate
       ?(returnexp=None)
+      ?(entryvalue=false)
       (fdecls: cfundeclarations_int)
       (p: xpredicate_t): po_predicate_t traceresult =
-  let te = sterm_to_exp ~returnexp fdecls in
+  let te = sterm_to_exp ~returnexp ~entryvalue fdecls in
   match p with
   | XAllocationBase t ->
      TR.tmap (fun s -> PAllocationBase s) (te t)
@@ -1550,6 +1577,9 @@ let xpredicate_to_po_predicate
              ^ (p2s (exp_to_pretty exp))])
   | XInitializedRange (t1,t2) ->
      TR.tmap2 (fun s1 s2 -> PInitializedRange (s1, s2)) (te t1) (te t2)
+  (* the size of PBuffer is a number of bytes *)
+  | XBuffer (t1, ByteSize t2) ->
+     TR.tmap2 (fun s1 s2 -> PBuffer (s1, s2)) (te t1) (te t2)
   | XBuffer (t1, t2) ->
      TR.tmap2 (fun s1 s2 -> PBuffer (s1, s2)) (te t1) (te t2)
   | XRevBuffer (t1, t2) ->
@@ -1600,12 +1630,159 @@ let xpredicate_to_po_predicate
          ^ " not yet supported"]
 
 
+(* The declared preconditions of a function as the proof-obligation
+   predicates its callers are checked against (cf.
+   get_precondition_po_predicates in CCHPrimaryProofObligations),
+   instantiated with the formals: a buffer or initialized range with an
+   index-size or byte-size length becomes ptr-upper-bound (and
+   initialized-range, for character targets); the predicate given by
+   xpredicate_to_po_predicate is included as well, if it exists. A plain
+   length is not expanded: its unit differs between sources (bytes for
+   T a[static N], see CCHCAttributes.convert_array_parameters_to_preconditions). *)
+let xpredicate_to_contract_po_predicates
+      (fdecls: cfundeclarations_int)
+      (p: xpredicate_t): po_predicate_t list traceresult =
+  let te = sterm_to_exp fdecls in
+  let char_t = TInt (IChar, []) in
+  let is_char_type (t: typ) =
+    match file_environment#get_type_unrolled t with
+    | TInt (ik, _) -> is_character_type ik
+    | _ -> false in
+  let expanded =
+    match p with
+    | XBuffer (d, IndexSize len) ->
+       let* de = te d in
+       let* le = te len in
+       let* ty = get_pointer_expr_target_type fdecls de in
+       Ok [PPtrUpperBound (ty, PlusPI, de, le)]
+    | XBuffer (d, ByteSize len) ->
+       let* de = te d in
+       let* le = te len in
+       Ok [PPtrUpperBound (char_t, PlusPI, de, le)]
+    | XInitializedRange (d, IndexSize len) ->
+       let* de = te d in
+       let* le = te len in
+       let* ty = get_pointer_expr_target_type fdecls de in
+       if is_char_type ty then
+         Ok [PPtrUpperBound (ty, PlusPI, de, le); PInitializedRange (de, le)]
+       else
+         Ok []
+    | XInitializedRange (d, ByteSize len) ->
+       let* de = te d in
+       let* le = te len in
+       Ok [PPtrUpperBound (char_t, PlusPI, de, le); PInitializedRange (de, le)]
+    | _ -> Ok [] in
+  let direct = xpredicate_to_po_predicate fdecls p in
+  match (expanded, direct) with
+  | (Ok l, Ok d) -> Ok (l @ [d])
+  | (Ok (_ :: _ as l), Error _) -> Ok l
+  | (Ok [], Error e) -> Error e
+  | (Error e, Ok d) ->
+     let _ =
+       log_error_result
+         ~tag:"xpredicate_to_contract_po_predicates"
+         ~msg:fdecls#functionname
+         __FILE__ __LINE__ e in
+     Ok [d]
+  | (Error e1, Error e2) -> Error (e1 @ e2)
+
+
+(* Equivalence of expressions in declared and delegated conditions: equal
+   integer values for constants (value-preserving casts, as in
+   constant_arg_value); otherwise the same structure, ignoring the result
+   types of applications and arithmetic in length terms (mathematical
+   quantities, see get_length_arg in CCHPrimaryProofObligations). *)
+let rec condition_exp_equiv (e1: exp) (e2: exp): bool =
+  match (constant_arg_value e1, constant_arg_value e2) with
+  | (Some v1, Some v2) -> v1#equal v2
+  | (Some _, None) | (None, Some _) -> false
+  | _ ->
+     match (e1, e2) with
+     | (CnApp (f1, a1, _), CnApp (f2, a2, _)) ->
+        f1 = f2
+        && List.length a1 = List.length a2
+        && List.for_all2 (fun x y ->
+               match (x, y) with
+               | (Some x, Some y) -> condition_exp_equiv x y
+               | (None, None) -> true
+               | _ -> false) a1 a2
+     | (BinOp (op1, x1, y1, _), BinOp (op2, x2, y2, _)) ->
+        op1 = op2 && condition_exp_equiv x1 x2 && condition_exp_equiv y1 y2
+     | _ -> (exp_compare e1 e2) = 0
+
+
+(* [length_leq l2 l1]: the length l2 is at most l1 for all values of the
+   variables: equal lengths, constants, min(a2, x) <= min(a1, x) if a2 <= a1,
+   and min(a2, x2) <= l1 if a2 <= l1 or x2 <= l1. *)
+let rec length_leq (l2: exp) (l1: exp): bool =
+  condition_exp_equiv l2 l1
+  || (match (constant_arg_value l2, constant_arg_value l1) with
+      | (Some v2, Some v1) -> v2#leq v1
+      | _ ->
+         match (l2, l1) with
+         | (CnApp ("min", [Some a2; Some x2], _),
+            CnApp ("min", [Some a1; Some x1], _))
+              when condition_exp_equiv x2 x1 && length_leq a2 a1 -> true
+         | (CnApp ("min", [Some a2; Some x2], _), _) ->
+            length_leq a2 l1 || length_leq x2 l1
+         | _ -> false)
+
+
+let po_predicate_implies (d: po_predicate_t) (p: po_predicate_t): bool =
+  let unqualified (t: typ): typ =
+    match file_environment#get_type_unrolled t with
+    | TInt (ik, _) -> TInt (ik, [])
+    | TFloat (fk, _) -> TFloat (fk, [])
+    | TVoid _ -> TVoid []
+    | TPtr (t', _) -> TPtr (t', [])
+    | TComp (k, _) -> TComp (k, [])
+    | TEnum (e, _) -> TEnum (e, [])
+    | t' -> t' in
+  let bytesize (t: typ) =
+    match CCHTypesSize.byte_size_of_typ file_environment t with
+    | XprTypes.XConst (XprTypes.IntConst n)
+         when n#gt CHNumerical.numerical_zero -> Some n
+    | _ -> None in
+  (* constant lengths in different units (target types): compared in bytes,
+     l2 * sizeof(t2) <= l1 * sizeof(t1); e.g., a declared one-object extent
+     (access without size-index) covers a memset of sizeof the object *)
+  let bytes_leq_v t2 (v2: CHNumerical.numerical_t) t1 l1 =
+    match (constant_arg_value l1, bytesize t2, bytesize t1) with
+    | (Some v1, Some s2, Some s1) -> (v2#mult s2)#leq (v1#mult s1)
+    | _ -> false in
+  let bytes_leq t2 l2 t1 l1 =
+    match constant_arg_value l2 with
+    | Some v2 -> bytes_leq_v t2 v2 t1 l1
+    | _ -> false in
+  match (d, p) with
+  | (PPtrUpperBound (t1, op1, e1, l1), PPtrUpperBound (t2, op2, e2, l2)) ->
+     op1 = op2
+     && condition_exp_equiv e1 e2
+     && (if (typ_compare (unqualified t1) (unqualified t2)) = 0 then
+           length_leq l2 l1
+         else
+           bytes_leq t2 l2 t1 l1)
+  (* access of element k (index or offset): bytes [k * sizeof(t2),
+     (k + 1) * sizeof(t2)) within the declared extent l1 * sizeof(t1) *)
+  | (PPtrUpperBound (t1, PlusPI, e1, l1),
+     PPtrUpperBoundDeref (t2, (PlusPI | IndexPI), e2, k2)) ->
+     condition_exp_equiv e1 e2
+     && (match constant_arg_value k2 with
+         | Some k when k#geq CHNumerical.numerical_zero ->
+            bytes_leq_v t2 (k#add CHNumerical.numerical_one) t1 l1
+         | _ -> false)
+  | (PInitializedRange (e1, l1), PInitializedRange (e2, l2)) ->
+     condition_exp_equiv e1 e2 && length_leq l2 l1
+  | (PNotNull e1, PNotNull e2) -> condition_exp_equiv e1 e2
+  | _ -> false
+
+
 let contract_postcondition_to_po_predicate
       ?(returnexp=None)
       (fdecls: cfundeclarations_int)
       (errorposts: xpredicate_t list)
       (p: xpredicate_t): po_predicate_t traceresult =
-  let* pred = xpredicate_to_po_predicate ~returnexp fdecls p in
+  let* pred = xpredicate_to_po_predicate ~returnexp ~entryvalue:true fdecls p in
   let errorposts = List.filter (fun x -> x <> XWritesErrno) errorposts in
   match (p, pred, errorposts, returnexp) with
   | (XRelationalExpr (_, ArgAddressedValue _, _),

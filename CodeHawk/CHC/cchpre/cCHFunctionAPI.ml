@@ -93,45 +93,74 @@ object (self)
 
   val unevaluated = H.create 3
 
+  (* a declared precondition is registered as the proof-obligation
+     predicates its callers are checked against (expanded, e.g., a bounded
+     string gives ptr-upper-bound and initialized-range), so that the
+     conditions the function delegates can be matched against them *)
   method add_contract_precondition
            (fdecls: cfundeclarations_int) (ix: int) =    (* xpredicate index *)
     let precondition = id#get_xpredicate ix in
-    let pred_r = xpredicate_to_po_predicate fdecls precondition in
-    let predid_r = TR.tmap pd#index_po_predicate pred_r in
+    let preds_r = xpredicate_to_contract_po_predicates fdecls precondition in
     TR.titer
-      ~ok:(fun predid ->
-        if H.mem api_assumptions predid then
-          let a = H.find api_assumptions predid in
-          if a#is_contract then
-            ()
-          else
-            (* derived earlier by delegation; it is now declared *)
-            H.replace
-              api_assumptions
-              predid
-              (mk_api_assumption
-                 ~isglobal:true
-                 ~iscontract:true
-                 ~ppos:a#get_dependent_ppos
-                 ~spos:a#get_dependent_spos
-                 predid)
-        else
-          let a = mk_api_assumption ~isglobal:true ~iscontract:true predid in
-          H.add api_assumptions predid a)
+      ~ok:(fun preds ->
+        List.iter (fun pred ->
+            let predid = pd#index_po_predicate pred in
+            if H.mem api_assumptions predid then
+              let a = H.find api_assumptions predid in
+              if a#is_contract then
+                ()
+              else
+                (* derived earlier by delegation; it is now declared *)
+                H.replace
+                  api_assumptions
+                  predid
+                  (mk_api_assumption
+                     ~isglobal:true
+                     ~iscontract:true
+                     ~ppos:a#get_dependent_ppos
+                     ~spos:a#get_dependent_spos
+                     predid)
+            else
+              let a = mk_api_assumption ~isglobal:true ~iscontract:true predid in
+              H.add api_assumptions predid a) preds)
       ~error:(fun e ->
         log_error_result
           ~tag:"add_contract_precondition"
           ~msg:fdecls#functionname
           __FILE__ __LINE__
           [(String.concat "; " e)])
-      predid_r
+      preds_r
+
+  (* A declared precondition that is (or implies) p covers it, for any
+     function (no new api assumption for a condition the declaration already
+     guarantees, e.g., an element access within a T a[static N] parameter);
+     otherwise p itself, unless the function is exported (exported functions
+     may delegate only declared preconditions). *)
+  method covering_contract_precondition (p: po_predicate_t) =
+    let index = pd#index_po_predicate p in
+    let declared =
+      if H.mem api_assumptions index && (H.find api_assumptions index)#is_contract then
+        Some p
+      else
+        H.fold (fun ix a acc ->
+            match acc with
+            | Some _ -> acc
+            | None ->
+               if a#is_contract then
+                 let d = pd#get_po_predicate ix in
+                 if po_predicate_implies d p then Some d else None
+               else
+                 None) api_assumptions None in
+    match declared with
+    | Some _ -> declared
+    | None ->
+       if CCHFileContract.file_contract#is_exported_function fname then
+         None
+       else
+         Some p
 
   method is_api_assumption_allowed (p: po_predicate_t) =
-    if CCHFileContract.file_contract#is_exported_function fname then
-      let index = pd#index_po_predicate p in
-      H.mem api_assumptions index && (H.find api_assumptions index)#is_contract
-    else
-      true
+    Option.is_some (self#covering_contract_precondition p)
 
   method add_contract_condition_failure (name:string) (desc:string) =
     contractcondition_failures <- (name,desc) :: contractcondition_failures

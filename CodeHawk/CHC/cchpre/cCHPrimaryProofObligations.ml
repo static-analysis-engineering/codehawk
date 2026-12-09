@@ -1575,11 +1575,13 @@ args
 
     (* XConditional (guard, p): no proof obligation if the guard is false for
        the arguments of the call (syntactically, e.g., a null pointer
-       constant for a not-null guard); otherwise, true or unknown, the proof
+       constant for a not-null guard, or a constant argument for a
+       comparison with a constant); otherwise, true or unknown, the proof
        obligations of p (stronger than required if unknown). *)
     | XConditional (guard, p) ->
        begin
-         match CCHExternalPredicate.eval_xguard guard args with
+         match CCHExternalPredicate.eval_xguard
+                 ~intvalue:CCHTypesUtil.constant_arg_value guard args with
          | Some false -> []
          | _ -> get_precondition_po_predicates env p args context loc
        end
@@ -1594,9 +1596,10 @@ args
     | XControlledResource (r,s) ->
        let (p, a, i) = geta s in addx i (p  @ [PControlledResource (r, a)])
 
-    | XBuffer (dest, IndexSize (NumConstant c)) when c#equal numerical_one ->
-       let (p, _destArg, i) = geta dest in
-       addx i p
+    (* A one-element buffer (IndexSize 1) is not special: a pointer of type
+       T * need not point to an object of type T (past-the-end pointer,
+       cast from a smaller buffer), so it gets ptr-upper-bound(dest, 1, T)
+       as any other index-size length (case below). *)
 
     | XBuffer (dest, FormattedOutputSize arg) ->
        let (p1, destArg, i1) = geta dest in
@@ -1625,9 +1628,14 @@ args
       let (p1, destArg, i1) = geta dest in
       let (p2, len, i2) = geta len in
       let destType = get_tgttyp destArg in
+      (* a function is not an object (C11 6.2.5p1): no bound for a pointer
+         to a function (e.g., deref-read of a qsort comparator) *)
+      let isfun =
+        match fenv#get_type_unrolled destType with TFun _ -> true | _ -> false in
       (addx i1 p1)
       @ (addx i2 p2)
-      @ (addx i1 [PPtrUpperBound (destType, PlusPI,destArg, len)])
+      @ (if isfun then []
+         else addx i1 [PPtrUpperBound (destType, PlusPI,destArg, len)])
 
     (* A byte-size length is a number of bytes, independent of the declared
        type of the argument (e.g., recvfrom: address_len bytes of a
@@ -2244,6 +2252,10 @@ let create_proof_obligations ?(createppos=true) (f:fundec) =
     set_create_ppos createppos;
     (if not createppos then chlog#add "no ppos created" (STR f.svar.vname));
     set_current_function f;
+    (* return-site postconditions are instantiated with the initial value of
+       formals that may be modified (CCHPOPredicate.
+       contract_postcondition_to_po_predicate) *)
+    CCHUnmodifiedFormals.record_unmodified_formals f;
     reset_missing_summaries ();
     set_capture_analyses f;
     create_po_block f.sdecls (mk_program_context ()) f.sbody;

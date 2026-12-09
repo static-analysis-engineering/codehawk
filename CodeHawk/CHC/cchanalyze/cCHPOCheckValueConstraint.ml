@@ -219,7 +219,7 @@ object (self)
 
   (* the value of formal vid at this location is its initial value *)
   method private formal_has_initial_value (vid: int) (argindex: int) =
-    if CCHSideEffect.is_unmodified_formal poq#fname vid then
+    if CCHUnmodifiedFormals.is_unmodified_formal poq#fname vid then
       Some []
     else
       List.fold_left (fun acc (inv: invariant_int) ->
@@ -253,7 +253,7 @@ object (self)
              | _ -> false)
             || (match List.map strip callsite#get_arguments with
                 | [Lval (Var (_, avid), NoOffset)] ->
-                   avid = vid && CCHSideEffect.is_unmodified_formal fname vid
+                   avid = vid && CCHUnmodifiedFormals.is_unmodified_formal fname vid
                 | _ -> false) in
           if argok
              && List.exists (fun (p, _) ->
@@ -284,7 +284,7 @@ object (self)
          | _ -> None in
        (match (CCHPOPredicate.call_term_function name, basevid) with
         | (Some f, Some bvid)
-             when CCHSideEffect.is_unmodified_formal poq#fname bvid ->
+             when CCHUnmodifiedFormals.is_unmodified_formal poq#fname bvid ->
            (match self#formal_has_initial_value
                     avid (CCHPOPredicate.value_constraint_rhs_index) with
             | Some argdeps ->
@@ -379,6 +379,70 @@ object (self)
             | None -> None)
         | _ -> None)
     | _ -> None
+
+  (* e1 op initial-value(p): a return-site postcondition over the argument
+     value of a formal p that may be modified in the body (issue 111); p's
+     value on entry is its initial-value variable (scalar formals only). e1
+     is a constant or a variable: its value, or for < and <= its upper bound,
+     must satisfy the relation with the initial value. *)
+  method private initial_value_relation_safe
+                   (op: binop) (e1: exp) (vid2: int) =
+    let env = poq#env in
+    match env#get_varinfo vid2 with
+    | Error _ -> None
+    | Ok vinfo2 ->
+       match env#get_scalar_formal_initial_value
+               vinfo2 CHLanguage.NUM_VAR_TYPE with
+       | None -> None
+       | Some w ->
+          let x2 = XVar w in
+          let candidates: (int list * xpr_t) list =
+            match e1 with
+            | Const (CInt (i64, _, _)) ->
+               [([], XConst (IntConst (mkNumericalFromInt64 i64)))]
+            | Lval (Var (_, vid1), NoOffset) when vid1 > 0 ->
+               (match env#get_varinfo vid1 with
+                | Error _ -> []
+                | Ok vinfo1 ->
+                   let _ = poq#set_vinfo_diagnostic_invariants vinfo1 in
+                   List.concat_map (fun (inv, _offset) ->
+                       let exact =
+                         match inv#expr with
+                         | Some x -> [([inv#index], x)]
+                         | None -> [] in
+                       let ub =
+                         match (op, inv#upper_bound_xpr) with
+                         | ((Lt | Le), Some x) -> [([inv#index], x)]
+                         | _ -> [] in
+                       exact @ ub) (poq#get_vinfo_offset_values vinfo1))
+            | _ -> [] in
+          let direct =
+            List.fold_left (fun acc (deps, x1) ->
+                match acc with
+                | Some _ -> acc
+                | None -> self#xpr_safe op deps x1 x2) None candidates in
+          (* a constant c op initial value: by a lower bound of the initial
+             value at this location *)
+          match (direct, op, e1) with
+          | (Some _, _, _) -> direct
+          | (None, (Lt | Le), Const (CInt (i64, _, _))) ->
+             let c = XConst (IntConst (mkNumericalFromInt64 i64)) in
+             List.fold_left (fun acc (inv: invariant_int) ->
+                 match acc with
+                 | Some _ -> acc
+                 | None ->
+                    match inv#lower_bound_xpr with
+                    | Some lb ->
+                       (match self#xpr_safe op [inv#index] c lb with
+                        | Some (deps, _) ->
+                           Some (deps,
+                                 (x2s c) ^ " " ^ (binop_to_print_string op)
+                                 ^ " lower bound " ^ (x2s lb)
+                                 ^ " of the initial value of "
+                                 ^ vinfo2.vname)
+                        | None -> None)
+                    | None -> None) None (poq#get_var_invariants w)
+          | _ -> None
 
   method check_contract_post_safe =
     let r =
@@ -490,6 +554,16 @@ object (self)
              false
            end)
          (poq#env#get_varinfo vid1)
+    | BinOp (op, e1, e2, _)
+         when Option.is_some (CCHPOPredicate.initial_value_formal e2) ->
+       let (_, vid2) = Option.get (CCHPOPredicate.initial_value_formal e2) in
+       (match self#initial_value_relation_safe op e1 vid2 with
+        | Some (deps, msg) ->
+           begin
+             poq#record_safe_result deps msg;
+             true
+           end
+        | None -> false)
     | _ -> false
 
   (* ----------------------- violation -------------------------------------- *)

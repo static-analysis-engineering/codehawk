@@ -1801,20 +1801,64 @@ let rec check_validity
   | PPtrUpperBoundDeref (_, IndexPI, _, e) when is_zero e ->
      make "add zero"
 
-  | PPtrUpperBound (_, PlusPI, StartOf (Var (vname, vid),NoOffset), (Const _ as e))
+  (* The address of a variable or of a (nested) field of a variable, an
+     lvalue of type t, designates an object of type t (C11 6.3.2.1p1,
+     6.5.3.2p3): adding 1 element of type t is within bounds. Not for Mem or
+     Index lvalues, which may designate no object (past-the-end). *)
+  | PPtrUpperBound (t, PlusPI, (AddrOf ((Var _, off) as lv)
+                                | CastE (_, AddrOf ((Var _, off) as lv))), e)
+       when (match get_num_value env e with
+             | Some v -> v#equal numerical_one
+             | _ -> false)
+            && (let rec fields_only o =
+                  match o with
+                  | NoOffset -> true
+                  | Field (_, o') -> fields_only o'
+                  | Index _ -> false in
+                fields_only off)
+            && TR.tfold_default
+                 (fun lvty ->
+                   (typ_compare
+                      (fenv#get_type_unrolled lvty)
+                      (fenv#get_type_unrolled t)) = 0)
+                 false
+                 (type_of_lval env lv) ->
+     make ("address of an lvalue of type " ^ (p2s (typ_to_pretty t))
+           ^ ": one object of that type")
+
+  | PPtrUpperBound (t, PlusPI, StartOf (Var (vname, vid),NoOffset), (Const _ as e))
     | PPtrUpperBound
-        (_, PlusPI, CastE(_, StartOf (Var (vname, vid), NoOffset)), (Const _ as e))
+        (t, PlusPI, CastE(_, StartOf (Var (vname, vid), NoOffset)), (Const _ as e))
     | PPtrUpperBound
-        (_, PlusPI,CastE(_,StartOf (Var (vname, vid),NoOffset)),
+        (t, PlusPI,CastE(_,StartOf (Var (vname, vid),NoOffset)),
 	 CastE (_, (Const _ as e))) when vid > 0 ->
      TR.tfold
        ~ok:(fun vinfo ->
+         (* the count v is in units of the type t of the proof obligation,
+            the array length in units of the element type; through a cast
+            (e.g., char buf[4] passed as struct s * ) they differ: both are
+            converted to bytes *)
+         let bytesize (ty: typ) =
+           match size_of_type env ty with
+           | XConst (IntConst n) when n#gt numerical_zero -> Some n
+           | _ -> None in
+         let in_bytes (v: numerical_t) (len: numerical_t) (elty: typ) =
+           if (typ_compare
+                 (fenv#get_type_unrolled t) (fenv#get_type_unrolled elty)) = 0
+           then
+             Some (v, len)
+           else
+             match (bytesize t, bytesize elty) with
+             | (Some st, Some se) -> Some (v#mult st, len#mult se)
+             | _ -> None in
          match (get_num_value env e, vinfo.vtype) with
-         | (Some v, TArray (_, Some (Const _ as clen), _)) when
+         | (Some v, TArray (elty, Some (Const _ as clen), _)) when
 	        (match get_num_value env clen with
-                 | Some _len -> true
+                 | Some len -> Option.is_some (in_bytes v len elty)
                  | _ -> false) ->
-	    let len = Option.get (get_num_value env clen) in
+	    let (v, len) =
+              Option.get
+                (in_bytes v (Option.get (get_num_value env clen)) elty) in
 	    if v#leq len then
 	      make
                 ("adding "

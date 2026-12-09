@@ -105,6 +105,13 @@ val power_of_two: int -> numerical_t
 
 val get_safe_lowerbound: ikind -> numerical_t
 
+(** [constant_arg_value e] is the integer value of [e] if [e] is a constant
+    (integer, character, or enumeration constant, possibly negated or cast)
+    whose value is representable in every integer type it is cast to; [None]
+    otherwise (also for casts to non-integer types). Used to evaluate guards
+    of conditional pre- and postconditions on call arguments. *)
+val constant_arg_value: exp -> numerical_t option
+
 val get_safe_bit_width: ikind -> int
 
 val get_required_minimum_bit_width: int -> int

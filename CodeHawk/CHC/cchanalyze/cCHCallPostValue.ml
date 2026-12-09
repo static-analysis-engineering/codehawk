@@ -116,7 +116,7 @@ let return_value_bounds (poq: po_query_int) (rvix: int) =
 
 let condition_holds (poq: po_query_int) (cpv: t): int list option =
   match cpv.cpv_condition with
-  | P.Always -> Some []
+  | P.Always | P.Established -> Some []
   | P.InRange (lb, ub) ->
      let (deps, vlb, vub) = return_value_bounds poq cpv.cpv_rv_index in
      let lbok =
