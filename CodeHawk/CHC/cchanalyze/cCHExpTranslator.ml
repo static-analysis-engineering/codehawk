@@ -1636,6 +1636,79 @@ object (self)
         ["lval: " ^ (p2s (lval_to_pretty lval))] in
     env#mk_temp SYM_VAR_TYPE
 
+  (* Resolution of conditional post-initialized symbols at a
+     branch. A location v written by a call through an out-parameter
+     postcondition that holds only in the success outcome holds the symbol
+     P (with the call's return-value variable rv), until it is resolved.
+     The condition is translated in terms of external values (the orakel,
+     with the numerical invariants of the previous round), so that a
+     condition on a copy of the return value (status = f(&x); if (status
+     != 0) ...) is a condition on rv. If the condition of an arm implies
+     the success outcome, P is replaced by the established symbol on that
+     arm; if it implies the error outcome, by the state before the call
+     (prior-state variable). The arms of the resolution partition the
+     states (v's value contains P or not: SUBSET is a meet, DISJOINT a
+     removal), so it is sound; after the join of the arms of the branch the
+     established symbol no longer depends on rv. rv is assigned only by the
+     call, and every execution of the call assigns P to v, so if P is in v,
+     rv is the return value of the execution that assigned it. *)
+  method private arm_constraints (x: xpr_t) =
+    let module P = CCHPostInitializedSymbol in
+    let to_int (n: numerical_t) = try Some n#toInt with _ -> None in
+    let constraint_of op k =
+      match op with
+      | XEq -> Some (P.ArmRange (Some k, Some k))
+      | XNe -> Some (P.ArmNotEqual k)
+      | XLt -> Some (P.ArmRange (None, Some (k - 1)))
+      | XLe -> Some (P.ArmRange (None, Some k))
+      | XGt -> Some (P.ArmRange (Some (k + 1), None))
+      | XGe -> Some (P.ArmRange (Some k, None))
+      | _ -> None in
+    let negate op =
+      match op with
+      | XEq -> XNe | XNe -> XEq | XLt -> XGe | XGe -> XLt
+      | XLe -> XGt | XGt -> XLe | _ -> op in
+    let mirror op =
+      match op with
+      | XLt -> XGt | XGt -> XLt | XLe -> XGe | XGe -> XLe | _ -> op in
+    let pair v op k =
+      match (constraint_of op k, constraint_of (negate op) k) with
+      | (Some t, Some e) -> Some (v, t, e)
+      | _ -> None in
+    match x with
+    | XOp ((XEq | XNe | XLt | XLe | XGt | XGe) as op,
+           [XVar v; XConst (IntConst n)]) ->
+       Option.bind (to_int n) (pair v op)
+    | XOp ((XEq | XNe | XLt | XLe | XGt | XGe) as op,
+           [XConst (IntConst n); XVar v]) ->
+       Option.bind (to_int n) (pair v (mirror op))
+    | XVar v -> pair v XNe 0
+    | XOp (XLNot, [XVar v]) -> pair v XEq 0
+    | _ -> None
+
+  method private outparam_resolutions (x: xpr_t): cmd_t list * cmd_t list =
+    let module P = CCHPostInitializedSymbol in
+    match env#get_conditional_outparams with
+    | [] -> ([], [])
+    | entries ->
+       match self#arm_constraints x with
+       | None -> ([], [])
+       | Some (rv, tc, ec) ->
+          let resolve (a: P.arm_constraint_t) =
+            List.filter_map (fun (v, sym, prior) ->
+                match P.from_symbol sym with
+                | Some p when p.P.pi_rv_index = rv#getName#getSeqNumber ->
+                   let replace rhs =
+                     Some (make_branch [
+                               [ASSERT (SUBSET (v, [sym])); ASSIGN_SYM (v, rhs)];
+                               [ASSERT (DISJOINT (v, [sym]))]]) in
+                   (match P.arm_outcome p.P.pi_condition a with
+                    | P.Success -> replace (SYM (P.to_symbol (P.established p)))
+                    | P.Error -> replace (SYM_VAR prior)
+                    | P.Undecided -> None)
+                | _ -> None) entries in
+          (resolve tc, resolve ec)
+
   method translate_condition (context: program_context_int) (c: exp) =
     let make_assume (x:xpr_t) =
       if is_zero x || is_false x then
@@ -1645,7 +1718,13 @@ object (self)
       else
         (SKIP,SKIP) in
     let x = self#translate_exp context c in
-    make_assume x
+    let (tcond, econd) = make_assume x in
+    match self#outparam_resolutions x with
+    | ([], []) -> (tcond, econd)
+    | (tres, eres) ->
+       let arm cond res =
+         make_command (CCHEngineUtil.symbol "outparam-resolution") (cond :: res) in
+       (arm tcond tres, arm econd eres)
 
 end
 
