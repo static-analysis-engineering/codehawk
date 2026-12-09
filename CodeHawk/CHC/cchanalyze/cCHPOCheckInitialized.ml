@@ -205,7 +205,7 @@ object (self)
        let assumption (deps: int list) = Some (deps, p, true) in
        let r =
        match p.P.pi_condition with
-       | P.Always -> assumption []
+       | P.Always | P.Established -> assumption []
        | P.InRange (lb, ub) ->
           let (deps, vlb, vub) = self#return_value_bounds p.P.pi_rv_index in
           let lbok =

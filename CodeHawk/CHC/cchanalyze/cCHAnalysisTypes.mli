@@ -110,6 +110,13 @@ object
   method mk_global_memory_variable:
            varinfo -> offset -> typ -> variable_type_t -> variable_t
   method mk_formal_ptr_base_variable: varinfo -> variable_type_t -> variable_t
+
+  (** [get_scalar_formal_initial_value vinfo vt] returns the variable that
+      holds the value of the scalar formal [vinfo] on entry to the function
+      (the one created by the registration of the formals), or [None] if the
+      formal is a pointer or an aggregate. *)
+  method get_scalar_formal_initial_value:
+           varinfo -> variable_type_t -> variable_t option
   method mk_call_var: string -> int -> variable_t
   method mk_call_vars: variable_t
 
@@ -289,6 +296,18 @@ object
   method get_fn_entry_call_var: variable_t
   method get_errno_write_var: program_context_int -> variable_t
   method get_errno_write_vars: variable_t list
+
+  (** [register_conditional_outparam v sym prior] records that location
+      variable [v] is assigned the conditional post-initialized symbol [sym]
+      (see {!CCHPostInitializedSymbol}) by a call, with [prior] the variable
+      that keeps the state of [v] before the call (issue 112). *)
+  method register_conditional_outparam:
+           variable_t -> symbol_t -> variable_t -> unit
+
+  (** The conditional out-parameter locations registered so far (in
+      translation order). *)
+  method get_conditional_outparams:
+           (variable_t * symbol_t * variable_t) list
 
   method get_variable_type: variable_t -> typ
   method get_local_variable: variable_t -> (varinfo * offset)
