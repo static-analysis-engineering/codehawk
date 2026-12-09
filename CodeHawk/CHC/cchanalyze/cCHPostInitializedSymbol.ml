@@ -40,6 +40,7 @@ open CHPretty
 
 type condition_t =
   | Always
+  | Established
   | InRange of int option * int option
   | NotEqual of int
 
@@ -63,12 +64,14 @@ let decode_bound = function "inf" -> None | s -> Some (int_of_string s)
 let condition_to_string (c: condition_t) =
   match c with
   | Always -> "tt"
+  | Established -> "ok"
   | InRange (lb, ub) -> "in:" ^ (encode_bound lb) ^ ":" ^ (encode_bound ub)
   | NotEqual c -> "ne:" ^ (string_of_int c)
 
 let condition_from_string (s: string): condition_t option =
   match String.split_on_char ':' s with
   | ["tt"] -> Some Always
+  | ["ok"] -> Some Established
   | ["in"; l; u] -> Some (InRange (decode_bound l, decode_bound u))
   | ["ne"; c] -> Some (NotEqual (int_of_string c))
   | _ -> None
@@ -154,3 +157,53 @@ let to_pretty (p: t) =
       (match p.pi_field with Some f -> STR (", ->" ^ f) | None -> STR "");
       STR ", "; STR (condition_to_string p.pi_condition);
       STR ")"]
+
+
+type arm_constraint_t =
+  | ArmRange of int option * int option
+  | ArmNotEqual of int
+
+type outcome_t = Success | Error | Undecided
+
+let arm_outcome (c: condition_t) (a: arm_constraint_t): outcome_t =
+  let le (x: int option) (y: int option) =
+    (* x <= y, with x a lower bound (None: -inf), y an upper bound (None:
+       +inf) *)
+    match (x, y) with
+    | (Some x, Some y) -> x <= y
+    | _ -> true in
+  let geq_lb (lo: int option) (a: int option) =
+    (* every value >= lo is >= a *)
+    match (a, lo) with
+    | (None, _) -> true
+    | (Some _, None) -> false
+    | (Some a, Some lo) -> lo >= a in
+  let leq_ub (hi: int option) (b: int option) =
+    (* every value <= hi is <= b *)
+    match (b, hi) with
+    | (None, _) -> true
+    | (Some _, None) -> false
+    | (Some b, Some hi) -> hi <= b in
+  match (c, a) with
+  | ((Always | Established), _) -> Success
+  | (InRange (lb, ub), ArmRange (lo, hi)) ->
+     if geq_lb lo lb && leq_ub hi ub then
+       Success
+     else if not (le lb hi) || not (le lo ub) then
+       (* [lo, hi] and [lb, ub] are disjoint *)
+       Error
+     else
+       Undecided
+  | (InRange (Some lb, Some ub), ArmNotEqual k) when lb = ub && lb = k ->
+     Error
+  | (InRange _, ArmNotEqual _) -> Undecided
+  | (NotEqual k, ArmRange (Some lo, Some hi)) when lo = k && hi = k -> Error
+  | (NotEqual k, ArmRange (lo, hi)) ->
+     let below = match hi with Some hi -> hi < k | None -> false in
+     let above = match lo with Some lo -> lo > k | None -> false in
+     if below || above then Success else Undecided
+  | (NotEqual k, ArmNotEqual k') -> if k = k' then Success else Undecided
+
+let established (p: t): t =
+  { p with pi_condition = Established; pi_prior_index = -1 }
+

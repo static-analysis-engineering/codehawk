@@ -52,6 +52,10 @@ open CHPretty
 (** Condition on the call's return value under which the postcondition holds. *)
 type condition_t =
   | Always                               (** unconditional (no discriminator) *)
+  | Established
+  (** the success condition held on every path that kept the symbol: a
+      conditional symbol resolved at a branch on the return value (see
+      {!arm_outcome}; unconditional from there on *)
   | InRange of int option * int option   (** lb <= rv <= ub; [None] is unbounded *)
   | NotEqual of int                      (** rv <> c *)
 
@@ -93,3 +97,22 @@ val postcondition: t -> CCHLibTypes.xpredicate_t
 val condition_to_string: condition_t -> string
 
 val to_pretty: t -> pretty_t
+
+
+(** Constraint on the return value of a call implied by the condition of a
+    branch arm. *)
+type arm_constraint_t =
+  | ArmRange of int option * int option  (** lb <= rv <= ub *)
+  | ArmNotEqual of int                   (** rv <> c *)
+
+type outcome_t = Success | Error | Undecided
+
+(** [arm_outcome c a] is [Success] if every return value that satisfies the
+    arm constraint [a] satisfies the success condition [c], [Error] if none
+    does, [Undecided] otherwise. *)
+val arm_outcome: condition_t -> arm_constraint_t -> outcome_t
+
+(** [established p] is [p] with condition [Established] (and no prior-state
+    variable). *)
+val established: t -> t
+
