@@ -1630,6 +1630,17 @@ object
       function may delegate only its declared preconditions to its callers,
       because the client modules check only those. *)
   method is_api_assumption_allowed: po_predicate_t -> bool
+
+  (** [covering_contract_precondition p] is [Some p] if [p] is one of the
+      declared preconditions of the function; [Some d] for a declared
+      precondition [d] that implies [p] (see
+      [CCHPOPredicate.po_predicate_implies]; e.g., a declared bounded string
+      length covers a smaller constant bound, a [T a\[static N\]] parameter
+      covers element accesses below N); otherwise [Some p] if the function is
+      not exported, and [None] if it is (a missing precondition). A delegated
+      condition is recorded as a dependency on the covering declared
+      precondition. *)
+  method covering_contract_precondition: po_predicate_t -> po_predicate_t option
   method add_contract_condition_failure: string -> string -> unit
 
   (* accessors *)
