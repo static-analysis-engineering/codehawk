@@ -6,17 +6,66 @@
 	       desc="existence of a character in a string"/>
     <parameters>
       <par name="s" nr="1"/>
+      <par name="c" nr="2"/>
       <par name="n" nr="3"/>
     </parameters>
+    <!-- C23 7.26.5.2p2: the implementation behaves as if it reads the
+         characters sequentially and stops as soon as a matching character
+         is found. For c == 0 (OSAL OS_strnlen, strnlen-like uses) the
+         object needs to be readable up to and including its first null
+         character, or n characters; for other values of c, n characters
+         (sufficient; the position of c is not expressible). If the value
+         of c is unknown at a call, both preconditions apply (C11 7.24.5.1
+         strength). A value of c that converts to 0 as unsigned char but is
+         not 0 (e.g., 256) takes the c != 0 precondition (stronger). -->
     <preconditions>
       <pre>
 	<math>
 	  <apply>
-	    <deref-read/>
-	    <ci>s</ci>
+	    <implies/>
 	    <apply>
-	      <byte-size/>
-	      <ci>n</ci>
+	      <eq/>
+	      <ci>c</ci>
+	      <cn>0</cn>
+	    </apply>
+	    <apply>
+	      <deref-read/>
+	      <ci>s</ci>
+	      <apply>
+		<byte-size/>
+		<apply>
+		  <min/>
+		  <ci>n</ci>
+		  <apply>
+		    <plus/>
+		    <apply>
+		      <nullterminator-pos/>
+		      <ci>s</ci>
+		    </apply>
+		    <cn>1</cn>
+		  </apply>
+		</apply>
+	      </apply>
+	    </apply>
+	  </apply>
+	</math>
+      </pre>
+      <pre>
+	<math>
+	  <apply>
+	    <implies/>
+	    <apply>
+	      <neq/>
+	      <ci>c</ci>
+	      <cn>0</cn>
+	    </apply>
+	    <apply>
+	      <deref-read/>
+	      <ci>s</ci>
+	      <apply>
+		<byte-size/>
+		<ci>n</ci>
+	      </apply>
 	    </apply>
 	  </apply>
 	</math>
