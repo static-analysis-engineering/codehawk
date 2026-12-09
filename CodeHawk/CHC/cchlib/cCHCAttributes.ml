@@ -90,29 +90,58 @@ let attrparam_to_xpredicate (p: attrparam): xpredicate_t option =
   | _ -> None
 
 
+(* The value of an integer constant expression in an attribute parameter
+   (after preprocessing, e.g., OS_MAX_PATH_LEN + OS_FS_PHYS_NAME_LEN):
+   integer constants combined with +, -, *. *)
+let rec attrparam_int_value (p: attrparam): int option =
+  match p with
+  | AInt n -> Some n
+  | ABinOp ((PlusA | MinusA | Mult) as op, a1, a2) ->
+     (match (attrparam_int_value a1, attrparam_int_value a2) with
+      | (Some v1, Some v2) ->
+         Some (match op with
+               | PlusA -> v1 + v2
+               | MinusA -> v1 - v2
+               | _ -> v1 * v2)
+      | _ -> None)
+  | _ -> None
+
+
 let convert_attribute_to_function_conditions
+      ?(single_object: int -> bool = fun _ -> false)
       (name: string)
       (attr: attribute):(xpredicate_t list * xpredicate_t list * xpredicate_t list) =
 
   let arg (i: int) = ArgValue (ParFormal i, ArgNoOffset) in
+
+  (* the extent of an access without size-index: one object of the
+     pointed-to type (gcc), if that type is a complete object type;
+     unknown otherwise (void *, incomplete or unknown types) *)
+  let nosize_extent (refindex: int): s_term_t =
+    if single_object refindex then
+      IndexSize (NumConstant CHNumerical.numerical_one)
+    else
+      RuntimeValue in
 
   match attr with
   | Attr (("access" | "chkc_access"), attrparams) ->
      let (pre, side) =
        (match attrparams with
         | [ACons ("read_only", []); AInt refindex] ->
-           ([XBuffer (arg refindex, RuntimeValue)], [])
+           ([XBuffer (arg refindex, nosize_extent refindex)], [])
 
+        (* the size is a number of elements of the target type (bytes for
+           void * ), as in gcc: an index size *)
         | [ACons ("read_only", []); AInt refindex; AInt sizeindex] ->
-           ([XBuffer (arg refindex, arg sizeindex)], [])
+           ([XBuffer (arg refindex, IndexSize (arg sizeindex))], [])
 
         | [ACons (("write_only" | "read_write"), []); AInt refindex] ->
-           ([XBuffer (arg refindex, RuntimeValue)],
-            [XBlockWrite (arg refindex, RuntimeValue)])
+           let ext = nosize_extent refindex in
+           ([XBuffer (arg refindex, ext)], [XBlockWrite (arg refindex, ext)])
 
         | [ACons (("write_only" | "read_write"), []);
            AInt refindex; AInt sizeindex] ->
-           ([XBuffer (arg refindex, arg sizeindex)],
+           ([XBuffer (arg refindex, IndexSize (arg sizeindex))],
             [XBlockWrite (arg refindex, arg sizeindex)])
 
         | _  ->
@@ -211,6 +240,47 @@ let convert_attribute_to_function_conditions
                 acc
               end) [] attrparams in
      (pre, [], [])
+
+  (* bounded string argument (CodeHawk only): argument i points to a
+     character array that is readable and initialized up to and including
+     its first null character, or for n characters if it has no null
+     character among its first n (strnlen-like reads, e.g. OSAL names and
+     paths: C23 7.26.5.2 memchr). Not-null is a separate attribute
+     (chkc_nonnull); a readable range of at least one character implies it,
+     but the attribute does not state it. *)
+  | Attr ("chkc_bounded_string_arg", [AInt i; nparam])
+       when i >= 1
+            && (match attrparam_int_value nparam with
+                | Some n -> n >= 1
+                | _ -> false) ->
+     let n = Option.get (attrparam_int_value nparam) in
+     let num (k: int) = NumConstant (CHNumerical.mkNumerical k) in
+     let len =
+       MinValue
+         (num n, ArithmeticExpr (PlusA, ArgNullTerminatorPos (arg i), num 1)) in
+     ([XInitializedRange (arg i, IndexSize len)], [], [])
+
+  (* bound given by an argument: __chkc_bounded_string_arg__(i, chkc_arg(j)),
+     e.g. strnlen-like functions (OS_strnlen(s, maxlen)) *)
+  | Attr ("chkc_bounded_string_arg", [AInt i; ACons ("chkc_arg", [AInt j])])
+       when i >= 1 && j >= 1 && i <> j ->
+     let num (k: int) = NumConstant (CHNumerical.mkNumerical k) in
+     let len =
+       MinValue
+         (arg j, ArithmeticExpr (PlusA, ArgNullTerminatorPos (arg i), num 1)) in
+     ([XInitializedRange (arg i, IndexSize len)], [], [])
+
+  | Attr ("chkc_bounded_string_arg", attrparams) ->
+     begin
+       log_info
+         ("attribute conversion for %s: chkc_bounded_string_arg parameters %s "
+          ^^ "not recognized (argument index and positive constant or chkc_arg(j) "
+          ^^ "expected) [%s:%d]")
+         name
+         (String.concat ", " (List.map attrparam_to_string attrparams))
+         __FILE__ __LINE__;
+       ([], [], [])
+     end
 
   | Attr ("pure", []) ->
      ([], [], [XFunctional])
@@ -393,7 +463,9 @@ let convert_array_parameters_to_preconditions
               match (arraylen attrs, bytesize tgt) with
               | (Some (AInt n), Some elsize) when n > 0 ->
                  [XBuffer
-                    (arg i, NumConstant ((CHNumerical.mkNumerical n)#mult elsize))]
+                    (arg i,
+                     ByteSize
+                       (NumConstant ((CHNumerical.mkNumerical n)#mult elsize)))]
               | (Some (AInt _), Some _) -> []   (* [static 0]: no bytes *)
               | (Some (ACons (pname, [])), Some elsize) ->
                  (match paramindex pname with
@@ -403,7 +475,7 @@ let convert_array_parameters_to_preconditions
                          arg j
                        else
                          ArithmeticExpr (Mult, arg j, NumConstant elsize) in
-                     [XBuffer (arg i, len)]
+                     [XBuffer (arg i, ByteSize len)]
                   | _ ->
                      begin
                        notrecognized i ("size " ^ pname ^ " is not an earlier parameter");

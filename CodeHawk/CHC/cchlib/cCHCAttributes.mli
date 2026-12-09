@@ -91,8 +91,16 @@ open CCHLibTypes
     Access modes supported are [read_only], [read_write], and [write_only];
     the [ref-index] is an integer denoting the (1-based) index of the pointer
     argument being accessed, and [size-index] is an integer denoting the
-    (1-based) index of an argument that provides a maximum size (in bytes)
-    for the memory region accessed.
+    (1-based) index of an argument that provides the maximum size of the
+    access: as in gcc, a number of elements of the pointed-to type, or of
+    bytes for [void *] (precondition [XBuffer (arg ref-index, IndexSize (arg
+    size-index))], checked at call sites as ptr-upper-bound with the target
+    type of the argument). Without [size-index] the extent is one object of
+    the pointed-to type, as in gcc ("at least one object of the referenced
+    type"): [XBuffer (arg ref-index, IndexSize 1)], and for write modes the
+    side effect [XBlockWrite (arg ref-index, IndexSize 1)]; if the
+    pointed-to type is not a complete object type ([void *], incomplete
+    struct) the extent is unknown ([RuntimeValue]).
 
     As an example, for [memcpy] this would be decorated as:
 
@@ -313,6 +321,34 @@ open CCHLibTypes
     file, because gcc attributes in source headers are written for the
     compiler and do not claim to list all preconditions.
 
+    {3 chkc_bounded_string_arg}
+
+    [chkc_bounded_string_arg (i, n)] (no gcc counterpart) states that
+    argument [i] points to characters that are readable and initialized up
+    to and including the first null character, or for [n] characters if
+    there is no null character among the first [n]: the access of a
+    strnlen-like read with bound [n] (e.g., OSAL names and paths, read with
+    [OS_strnlen], C23 7.26.5.2 [memchr]). It is weaker than
+    [null_terminated_string_arg]: a character array of [n] characters
+    without a null character satisfies it. [n] is a positive integer
+    constant expression (macros are expanded; +, -, * of integer constants),
+    or [chkc_arg(j)], the value of argument
+    [j] (e.g., [OS_strnlen(s, maxlen)]:
+    [chkc_bounded_string_arg(1, chkc_arg(2))]).
+
+    Example:
+
+    {[
+    int32 OS_remove(const char *path)
+        __attribute__((__chkc_nonnull__(1)))
+        __attribute__((__chkc_bounded_string_arg__(1, OS_MAX_PATH_LEN)));
+    ]}
+
+    This attribute generates the precondition
+    [XInitializedRange (arg i, IndexSize (min (n, ntp (arg i) + 1)))]
+    (proof obligations ptr-upper-bound and initialized-range); it does not
+    generate [XNotNull] (use [chkc_nonnull]).
+
     {3 chkc_requires_none}
 
     The [chkc_requires_none] attribute states that the function has no
@@ -383,8 +419,15 @@ open CCHLibTypes
  *)
 
 
+(** [convert_attribute_to_function_conditions ~single_object name attr]
+    returns the preconditions, postconditions and side effects of the
+    function attribute [attr] (see above). [single_object i] (default:
+    false) tells whether the (1-based) parameter i points to a complete
+    object type, which determines the extent of an access attribute without
+    size-index. *)
 val convert_attribute_to_function_conditions:
-  string
+  ?single_object:(int -> bool)
+  -> string
   -> attribute
   -> (xpredicate_t list * xpredicate_t list * xpredicate_t list)
 
@@ -405,8 +448,9 @@ val convert_attribute_to_error_postconditions:
     that are declared with [static] (C11 6.7.6.3p7): for [T a[static N]] at
     (1-based) position i, the argument must point to the first element of an
     array of at least N elements, giving [XNotNull (arg i)] and
-    [XBuffer (arg i, N * sizeof(T))] (bytes). For [T a[static n]], with [n] an
-    earlier parameter at position j, the size is [arg j * sizeof(T)].
+    [XBuffer (arg i, ByteSize (N * sizeof(T)))] (checked at call sites as
+    ptr-upper-bound with type char). For [T a[static n]], with [n] an
+    earlier parameter at position j, the size is [ByteSize (arg j * sizeof(T))].
 
     CIL represents these parameters as pointers with the attributes
     [arraylen(N)] and [static]. A parameter declared [T a[N]] (without
